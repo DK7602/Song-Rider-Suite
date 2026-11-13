@@ -708,6 +708,23 @@ async function babyDawPanels(page) {
   await tap(page, '#drumsFxModal .mfx-modal-close');
 }
 
+// On a phone the very first tap on a track name in Track Master selects that track: the status line no
+// longer changes height under the finger (the tap used to land on the track's volume slider).
+async function firstTapSelectsTrack(page) {
+  const data = await chordData(page, [{ value: 'Am7' }, { value: 'Fmaj7' }]);
+  await loadSong(page, { items: [{ id: 'chord-1', type: 'chord', name: 'Chords 1', enabled: true, volume: .85, data }, { id: 'vox-1', type: 'vocal', name: 'Vocals 1', enabled: true, volume: 1, recordings: [], voxEvents: [] }], loadedChordPartId: 'chord-1', activePartId: 'vox-1' });
+  await page.evaluate(() => window.CRPParts.openTrackMaster());
+  await page.waitForSelector('.vox-chord-event');
+  await page.waitForTimeout(300);
+  const status = () => page.evaluate(() => document.getElementById('voxBoxStatus').getBoundingClientRect().height);
+  const before = await status();
+  await tap(page, '.vox-instrument-track[data-vox-kind="chord"] .vox-track-label strong');
+  await page.waitForTimeout(400);
+  assert.ok(await page.evaluate(() => !document.getElementById('voxMusicFx')?.hidden), 'the first tap opened the chord track’s effects');
+  assert.match(await page.textContent('#voxInspectorMeta'), /Chords 1/);
+  assert.equal(await status(), before, 'the status line kept its height');
+}
+
 // In every skin: Track Master's Mute / Solo buttons look different when on, and the effects sliders have
 // no padding or border insetting the thumb's travel (on Android the track was drawn edge to edge while the
 // thumb stopped short of both ends).
@@ -765,6 +782,7 @@ try {
   await test('phone: Baby DAW Effects, Song FX and Drums FX panels; Chord Rider taps use the track FX', () => withPage(PHONE, babyDawPanels));
   await test('desktop: Baby DAW Effects, Song FX and Drums FX panels; Chord Rider taps use the track FX', () => withPage(DESKTOP, babyDawPanels));
   await test('phone: in every skin, Mute/Solo light up when on and the effects sliders reach both ends', () => withPage(PHONE, skinsTogglesAndSliders));
+  await test('phone: the first tap on a Track Master track name selects it', () => withPage(PHONE, firstTapSelectsTrack));
 } finally { await browser.close(); }
 console.log(`\n${passes} passed, ${failures} failed`);
 process.exit(failures ? 1 : 0);

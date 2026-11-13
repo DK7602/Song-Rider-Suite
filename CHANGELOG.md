@@ -53,6 +53,12 @@
 - The sounds are served by the app itself and kept on the device after first use, so they load faster
   and work offline. The old General MIDI sounds remain as an automatic backup.
 
+### Track Master: the first tap on a phone lands where you tap
+- On phones the first tap after opening Track Master (on a track name, a clip or a button below the
+  toolbar) often did nothing or hit the wrong control: the long help line above the tracks shrank to a
+  one-line message as the finger touched the screen, moving everything 45 px up mid-tap. The status line
+  now keeps one two-line height whatever it says, and the help text is shorter.
+
 ### Song Rider Pro: chord sheet import and export, exact to the syllable
 - **The printable export puts every chord over its syllable at any width.** Chord rows used to be laid out
   as a share of the page width while lyrics were plain text, so chords drifted (right only near one print

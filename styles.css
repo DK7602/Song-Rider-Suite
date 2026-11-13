@@ -4801,3 +4801,8 @@ html .mfx-field input[type=range]::-moz-range-thumb{width:16px;height:16px;borde
 /* Track Master toolbar: the eight edit actions plus Song FX in one row. */
 .vox-edit-button-row{grid-template-columns:repeat(9,minmax(0,1fr))!important}
 #voxSongFxBtn{grid-column:auto!important;font-weight:900!important}
+
+/* Track Master's status line keeps one height (two lines) whatever message it shows, so a new message
+   never moves the tracks under a finger: on phones the first tap after opening Track Master used to
+   shrink the long help text mid-tap, and the tap landed on the track's volume slider instead. */
+html #voxBoxStatus{display:-webkit-box!important;-webkit-box-orient:vertical;-webkit-line-clamp:2;line-clamp:2;overflow:hidden;line-height:1.2!important;min-height:2.4em;max-height:2.4em}
