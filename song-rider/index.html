@@ -2247,6 +2247,11 @@ html.crp-integrated textarea{
   border-color:#39414b!important;
   caret-color:#fff!important;
 }
+/* The typing cursor is the colour of the text being typed, so it shows on every skin: a fixed white
+   cursor vanished in the light skins' white lyric boxes and on the gold section-title pill. */
+html.crp-integrated body textarea,
+html.crp-integrated body input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
+html.crp-integrated body [contenteditable="true"]{caret-color:currentColor!important;}
 html.crp-integrated select:focus,
 html.crp-integrated input:focus,
 html.crp-integrated textarea:focus{

@@ -53,6 +53,10 @@
 - The sounds are served by the app itself and kept on the device after first use, so they load faster
   and work offline. The old General MIDI sounds remain as an automatic backup.
 
+### Song Rider Pro: the typing cursor shows in every skin
+- The cursor was fixed to white: invisible in the light skins' white lyric boxes on the song cards and on
+  the gold section-title pill in every skin. It now takes the colour of the text you type.
+
 ### Track Master: the first tap on a phone lands where you tap
 - On phones the first tap after opening Track Master (on a track name, a clip or a button below the
   toolbar) often did nothing or hit the wrong control: the long help line above the tracks shrank to a

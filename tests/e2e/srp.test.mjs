@@ -584,6 +584,31 @@ await test('PDF chord charts (typeset two-column with a CCLI footer, and monospa
   }
 });
 
+await test('the typing cursor shows in every skin (lyrics, chord and beat boxes, section titles)', async () => {
+  const { ctx, page } = await device(browser, null, { phone: true });
+  await open(page);
+  await typeFull(page, 'Down by the river side'); await blur(page);
+  await page.keyboard.press('ArrowRight'); await sleep(500);
+  const bad = await page.evaluate(() => {
+    const lum = (c) => { const m = String(c).match(/[\d.]+/g); if (!m) return null; const [r, g, b, a = 1] = m.map(Number); if (!a) return -1; const f = (v) => { v /= 255; return v <= .03928 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4; }; return .2126 * f(r) + .7152 * f(g) + .0722 * f(b); };
+    const bgOf = (el) => { for (let e = el; e; e = e.parentElement) { const c = getComputedStyle(e).backgroundColor; if (!/rgba\(\d+, \d+, \d+, 0\)|transparent/.test(c)) return c; } return 'rgb(255, 255, 255)'; };
+    const out = [];
+    for (const { id } of window.SRSSkins.skins) {
+      window.SRSSkins.apply(id, false);
+      for (const sel of ['textarea.fullSectionText', 'textarea.lyrics', 'input.noteCell', 'input.crpSectionTitleInput, input.songPartPill', '#bpmInput']) {
+        const el = document.querySelector(sel); if (!el) continue;
+        const cs = getComputedStyle(el), caret = lum(cs.caretColor === 'auto' ? cs.color : cs.caretColor), bg = lum(bgOf(el));
+        const ratio = caret < 0 || bg < 0 ? 0 : (Math.max(caret, bg) + .05) / (Math.min(caret, bg) + .05);
+        if (ratio < 3) out.push(`${id} ${sel}: ${ratio.toFixed(1)}`);
+      }
+    }
+    return out;
+  });
+  assert.deepEqual(bad, [], 'cursor contrast below 3:1');
+  noErrors(page);
+  await ctx.close();
+});
+
 await test('Link SRP signed in on a phone, coming from an empty Chord Rider: explains, lists the projects, links, follows into CRP, unlinks', async () => {
   const user = await newUser();
   const songId = `song-${uniq()}`;
