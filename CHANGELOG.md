@@ -53,6 +53,22 @@
 - The sounds are served by the app itself and kept on the device after first use, so they load faster
   and work offline. The old General MIDI sounds remain as an automatic backup.
 
+### Track Master audit: phone, tablet and computer
+Every editing action was run with real taps (phone, tablet) and clicks and keys (computer), checking the
+song after each one (new test file tests/e2e/trackmaster.test.mjs, 51 checks). Fixed:
+- **Paste now goes where you tap.** Tapping an empty spot on a track puts the playhead (snapped to the
+  grid) there, so Paste, Record and a double-tapped new event land on that spot. Before, only the ruler
+  moved it, so a paste often landed on top of the copied clip and looked like nothing happened.
+- **Keyboard shortcuts on a computer** (there were none): Ctrl/⌘+C, X, V, Z, Shift+Z / Y, Delete or
+  Backspace, Space play/pause, Home.
+- **Range Select by finger:** a sideways drag on a track in Select mode was taken as a scroll and cancelled;
+  it now marks the range (up/down still scrolls), also when the drag starts on a clip.
+- **Tablets:** clips blocked finger scrolling, so a timeline full of clips could not be swiped; a swipe now
+  scrolls on every touch screen and a still long-press grabs a clip, as on phones.
+Working on all three: copy / cut / paste of chords, lead notes, drum regions and vocal clips (also across
+tracks), delete, split, undo / redo, Multi Select, moving and resizing clips, transport, mute / solo, and
+recording a take at the playhead.
+
 ### Song Rider Pro: the typing cursor shows in every skin
 - The cursor was fixed to white: invisible in the light skins' white lyric boxes on the song cards and on
   the gold section-title pill in every skin. It now takes the colour of the text you type.
