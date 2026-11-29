@@ -53,6 +53,11 @@
 - The sounds are served by the app itself and kept on the device after first use, so they load faster
   and work offline. The old General MIDI sounds remain as an automatic backup.
 
+### Song Rider Pro: line numbers in the Full Song View
+A small number in the left margin of each section counts its lyric lines (bars): blank lines between bars,
+chord rows and headings are not counted, and a heading inside a section starts the count again. The numbers
+follow typing and wrapped lines, and stay inside the existing margin (they are not part of the lyrics or the export).
+
 ### Song Rider Pro: syllable colours for every genre
 The syllable counts were coloured for rap only. A **genre picker** between Archive (📁) and Undo (↶) now sets
 the green, yellow and red ranges (syllables per lyric line) for the cards, the Full Song View and AutoScroll:

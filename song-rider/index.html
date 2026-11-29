@@ -721,6 +721,22 @@
       opacity:.9;
       pointer-events:none;
     }
+    /* Bar/line number in the left margin of the Full Song View (tiny, so it fits the padding). */
+    .fullLineNo{
+      position:absolute;
+      display:block;
+      text-align:right;
+      font-family:ui-sans-serif,system-ui,-apple-system,Segoe UI,Roboto,Arial,sans-serif;
+      font-size:8px;
+      font-weight:800;
+      letter-spacing:-.04em;
+      color:#9aa0a8;
+      white-space:nowrap;
+      overflow:visible;
+      pointer-events:none;
+      user-select:none;
+      -webkit-user-select:none;
+    }
     .fullLineSyllable{
       position:absolute;
       min-width:0;
@@ -2303,6 +2319,7 @@ html.crp-integrated textarea.fullSectionText{
 html.crp-integrated textarea.fullSectionText:focus{border-color:var(--srp-gold)!important;box-shadow:0 0 0 3px rgba(233,196,106,.13)!important;}
 html.crp-integrated .fullBeatDivider{background:#56616e!important;}
 html.crp-integrated .fullLineSyllable{text-shadow:0 1px 2px #000!important;}
+html.crp-integrated .fullLineNo{color:#7d8794;}
 html.crp-integrated .fullPerfBox{color:var(--srp-text)!important;}
 html.crp-integrated .fullPerfChordRow{color:#c8ced6!important;opacity:1!important;}
 
@@ -3771,7 +3788,7 @@ html .fullSectionActions button.fullLyricsMic:focus-visible{outline:2px solid #e
 
 <!-- pdf.mjs and lame.min.js are loaded by app.js on first use (PDF import / MP3 encoding). -->
 <!-- cache-buster -->
-<script src="./app.js?v=3.4.14"></script>
+<script src="./app.js?v=3.4.15"></script>
 <script src="../skins.js?v=3.5.0"></script>
 
 

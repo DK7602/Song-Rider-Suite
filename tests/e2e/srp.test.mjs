@@ -662,6 +662,28 @@ await test('the genre picker (between Archive and Undo) recolours syllable count
   await ctx.close();
 });
 
+await test('Full Song View numbers each lyric line in the left margin (blank lines and chord rows are not counted)', async () => {
+  const { ctx, page } = await device(browser, null, { phone: true });
+  await open(page);
+  await typeFull(page, 'first line here\n\nsecond line that is long enough to wrap onto another row on a phone\n\nG   C   D\nthird line\n\n\nfourth line'); await blur(page); await sleep(500);
+  const info = await page.evaluate(() => {
+    const ta = document.querySelector('textarea.fullSectionText');
+    const tr = ta.getBoundingClientRect(), pad = parseFloat(getComputedStyle(ta).paddingLeft);
+    return Array.from(document.querySelectorAll('.fullLineNo')).map((n) => {
+      const r = n.getBoundingClientRect();
+      return { n: n.textContent, inMargin: r.left >= tr.left - 1 && r.right <= tr.left + pad, size: parseFloat(getComputedStyle(n).fontSize), top: Math.round(r.top - tr.top) };
+    });
+  });
+  assert.deepEqual(info.map((x) => x.n), ['1', '2', '3', '4']);
+  assert.ok(info.every((x) => x.inMargin && x.size <= 9), JSON.stringify(info));
+  assert.ok(info.every((x, i) => !i || x.top > info[i - 1].top), 'numbers go down the page in order');
+  // Typing updates them.
+  await typeFull(page, '\n\nfifth line'); await blur(page); await sleep(400);
+  assert.equal(await page.evaluate(() => Array.from(document.querySelectorAll('.fullLineNo')).map((n) => n.textContent).join(',')), '1,2,3,4,5');
+  noErrors(page);
+  await ctx.close();
+});
+
 await test('Link SRP signed in on a phone, coming from an empty Chord Rider: explains, lists the projects, links, follows into CRP, unlinks', async () => {
   const user = await newUser();
   const songId = `song-${uniq()}`;

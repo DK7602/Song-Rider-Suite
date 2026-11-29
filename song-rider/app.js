@@ -8772,17 +8772,37 @@ function refreshFullSectionSyllableOverlay(ta, overlay){
     row.appendChild(marker);
     mirror.appendChild(row);
 
-    markers.push({ raw, marker, boundaryMarkers });
+    markers.push({ raw, row, marker, boundaryMarkers });
   });
 
   overlay.appendChild(mirror);
   const overlayRect = overlay.getBoundingClientRect();
+  // Bar/line numbers sit in the textarea's left padding: lyric lines only (blank lines, chord rows and
+  // headings are not counted), starting again at 1 after a heading inside the section.
+  const padLeft = parseFloat(cs.paddingLeft) || 0;
+  const borderLeft = parseFloat(cs.borderLeftWidth) || 0;
+  let lineNo = 0;
 
-  markers.forEach(({raw, marker, boundaryMarkers}) => {
+  markers.forEach(({raw, row, marker, boundaryMarkers}) => {
     const lyric = String(raw || "").trim();
     if(!lyric) return;
-    if(_fullPerf_isHeadingLine(lyric)) return;
+    if(_fullPerf_isHeadingLine(lyric)){ lineNo = 0; return; }
     if(_fullPerf_isChordLine(lyric)) return;
+
+    lineNo++;
+    if(padLeft >= 7){
+      const rr = row.getBoundingClientRect();
+      const num = document.createElement("span");
+      num.className = "fullLineNo";
+      num.textContent = String(lineNo);
+      num.setAttribute("aria-hidden", "true");
+      num.style.left = `${Math.max(0, Math.round(borderLeft) - 1)}px`;
+      num.style.width = `${Math.max(6, Math.round(padLeft - 2))}px`;
+      num.style.top = `${Math.round(rr.top - overlayRect.top)}px`;
+      num.style.height = cs.lineHeight;
+      num.style.lineHeight = cs.lineHeight;
+      overlay.appendChild(num);
+    }
 
     // Three subtle dividers = the same four beat groupings used on the cards.
     boundaryMarkers.forEach((bm) => {
