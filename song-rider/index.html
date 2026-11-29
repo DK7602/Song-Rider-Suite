@@ -2475,6 +2475,41 @@ html.crp-integrated #topControlsRow .tinyField.key{width:58px!important;min-widt
 html.crp-integrated #topControlsRow .tinyField input,html.crp-integrated #topControlsRow .tinyField.key input{width:100%!important;max-width:100%!important;box-sizing:border-box!important;}
 /* Utility action row: archive cluster left, undo/redo anchored right. */
 html.crp-integrated .srp-action-spacer{flex:1 1 auto!important;min-width:8px!important;}
+/* Genre picker for syllable colours (between Archive and Undo). The native select sits on top,
+   invisible, so a tap opens the phone's own picker while the button shows a short label. */
+.syllGenrePick{position:relative;flex:0 0 auto;width:44px;height:44px;border-radius:12px;border:1px solid #3d4652;
+  background:linear-gradient(180deg,#272e37,#1e242c);box-shadow:inset 0 1px 0 rgba(255,255,255,.05),0 3px 8px rgba(0,0,0,.2);
+  display:inline-flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;padding-bottom:5px;box-sizing:border-box;
+  cursor:pointer;overflow:hidden;color:#eef1f5;font-family:inherit;line-height:1;user-select:none;-webkit-user-select:none;}
+.syllGenrePick .syllGenreTop{font-size:7px;font-weight:900;letter-spacing:.14em;color:#9aa4b2;}
+.syllGenrePick .syllGenreShort{font-size:10px;font-weight:950;letter-spacing:.01em;color:#f2cd72;white-space:nowrap;}
+.syllGenrePick::after{content:"";position:absolute;left:8px;right:8px;bottom:6px;height:3px;border-radius:2px;
+  background:linear-gradient(90deg,#e05252 0 22%,#e7c34a 22% 38%,#4fbf73 38% 62%,#e7c34a 62% 78%,#e05252 78%);opacity:.9;}
+.syllGenrePick select{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer;font-size:16px;border:0;margin:0;padding:0;-webkit-appearance:none;appearance:none;}
+.syllGenrePick:focus-within{outline:2px solid #f2cd72;outline-offset:2px;}
+html.crp-integrated .syllGenrePick{min-width:44px!important;}
+html.crp-integrated .srp-action-spacer{min-width:0!important;}
+/* Narrow phones: 7 controls share the row, so the buttons and gaps shrink a little. */
+@media (max-width:400px){
+  html.crp-integrated #notesBtn,html.crp-integrated #uploadAudioBtn,html.crp-integrated #exportBtn,html.crp-integrated #archiveBtn,
+  html.crp-integrated #undoBtn,html.crp-integrated #redoBtn{width:40px!important;min-width:40px!important;height:40px!important;}
+  html.crp-integrated .syllGenrePick{width:40px;min-width:40px!important;height:40px;}
+  html.crp-integrated .syllGenrePick .syllGenreShort{font-size:9px;}
+  #panelBody .row.nowrap:has(> #syllGenrePick){gap:4px;}
+}
+@media (max-width:340px){
+  html.crp-integrated #notesBtn,html.crp-integrated #uploadAudioBtn,html.crp-integrated #exportBtn,html.crp-integrated #archiveBtn,
+  html.crp-integrated #undoBtn,html.crp-integrated #redoBtn{width:34px!important;min-width:34px!important;height:34px!important;}
+  html.crp-integrated .syllGenrePick{width:34px;min-width:34px!important;height:34px;}
+  html.crp-integrated .syllGenrePick .syllGenreTop{display:none;}
+  html.crp-integrated .syllGenrePick .syllGenreShort{font-size:8px;}
+  #panelBody .row.nowrap:has(> #syllGenrePick){gap:3px;}
+}
+.syllGenreToast{position:fixed;left:50%;bottom:calc(18px + env(safe-area-inset-bottom,0px));transform:translate(-50%,12px);
+  max-width:min(92vw,460px);padding:10px 14px;border-radius:12px;background:rgba(20,24,30,.96);color:#f4f6f8;
+  border:1px solid #3d4652;box-shadow:0 8px 24px rgba(0,0,0,.35);font-size:13px;font-weight:700;line-height:1.35;
+  text-align:center;opacity:0;pointer-events:none;transition:opacity .2s ease,transform .2s ease;z-index:100000;}
+.syllGenreToast.show{opacity:1;transform:translate(-50%,0);}
 /* Section title pill = same yellow family as the rhyme button, with bold black text. */
 html.crp-integrated input.songPartPill,html.crp-integrated input.headingPill,html.crp-integrated .fullPerfPill{
   background:#efc85d!important;background-image:linear-gradient(180deg,#f7d774 0%,#efc85d 58%,#dda93a 100%)!important;
@@ -3542,6 +3577,12 @@ html .fullSectionActions button.fullLyricsMic:focus-visible{outline:2px solid #e
           <span id="archiveLoadedName" class="archiveLoadedName" style="display:none;"></span>
           <button class="iconCircle" id="beat1Btn" title="Mark Beat 1 now (while MP3 plays)" style="display:none;">1</button>
           <span class="srp-action-spacer" aria-hidden="true"></span>
+          <label class="syllGenrePick" id="syllGenrePick" title="Syllable colours by genre">
+            <span class="syllGenreTop" aria-hidden="true">SYL</span>
+            <span class="syllGenreShort" id="syllGenreShort" aria-hidden="true">RAP</span>
+            <select id="syllGenreSelect" aria-label="Genre for syllable colours"><option value="rap">Hip-hop / Rap</option></select>
+          </label>
+          <span class="srp-action-spacer" aria-hidden="true"></span>
           <button id="undoBtn" class="miniIconBtn" type="button" title="Undo (Ctrl/Cmd+Z)">↶</button>
           <button id="redoBtn" class="miniIconBtn" type="button" title="Redo (Ctrl/Cmd+Y or Ctrl/Cmd+Shift+Z)">↷</button>
         </div>
@@ -3730,7 +3771,7 @@ html .fullSectionActions button.fullLyricsMic:focus-visible{outline:2px solid #e
 
 <!-- pdf.mjs and lame.min.js are loaded by app.js on first use (PDF import / MP3 encoding). -->
 <!-- cache-buster -->
-<script src="./app.js?v=3.4.13"></script>
+<script src="./app.js?v=3.4.14"></script>
 <script src="../skins.js?v=3.5.0"></script>
 
 

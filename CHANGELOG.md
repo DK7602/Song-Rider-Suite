@@ -53,6 +53,27 @@
 - The sounds are served by the app itself and kept on the device after first use, so they load faster
   and work offline. The old General MIDI sounds remain as an automatic backup.
 
+### Song Rider Pro: syllable colours for every genre
+The syllable counts were coloured for rap only. A **genre picker** between Archive (📁) and Undo (↶) now sets
+the green, yellow and red ranges (syllables per lyric line) for the cards, the Full Song View and AutoScroll:
+
+| Genre | Green | Yellow | Red |
+|---|---|---|---|
+| Hip-hop / Rap (the old rules) | 8–13 | 6–7, 14–15 | 1–5, 16+ |
+| Pop | 6–10 | 4–5, 11–12 | 1–3, 13+ |
+| Rock | 5–9 | 4, 10–11 | 1–3, 12+ |
+| Country | 7–11 | 5–6, 12–13 | 1–4, 14+ |
+| R&B / Soul | 5–9 | 3–4, 10–11 | 1–2, 12+ |
+| Worship / Gospel | 6–9 | 4–5, 10–11 | 1–3, 12+ |
+| Ballad | 4–8 | 3, 9–10 | 1–2, 11+ |
+| Folk / Singer-songwriter | 7–12 | 5–6, 13–14 | 1–4, 15+ |
+| EDM / Dance | 3–7 | 2, 8–9 | 1, 10+ |
+
+- The genre is saved with the song (and syncs with it). A song that never picked one uses the last genre picked
+  on that device; Rap until then, so nothing changes for existing songs.
+- Picking a genre recolours the counts at once and shows its ranges in a short note.
+- On narrow phones the toolbar buttons shrink a little so all seven still fit (they were already cut off at 320 px).
+
 ### Track Master audit: phone, tablet and computer
 Every editing action was run with real taps (phone, tablet) and clicks and keys (computer), checking the
 song after each one (new test file tests/e2e/trackmaster.test.mjs, 51 checks). Fixed:

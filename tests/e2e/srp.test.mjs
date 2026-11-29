@@ -609,6 +609,59 @@ await test('the typing cursor shows in every skin (lyrics, chord and beat boxes,
   await ctx.close();
 });
 
+await test('the genre picker (between Archive and Undo) recolours syllable counts, is saved per song and fits on small phones', async () => {
+  const { ctx, page } = await device(browser, null, { phone: true });
+  await open(page);
+  // Sits between Archive and Undo, and every toolbar button stays inside the row on a 320px phone.
+  const order = await page.evaluate(() => Array.from(document.getElementById('archiveBtn').parentElement.children)
+    .filter((e) => getComputedStyle(e).display !== 'none' && !e.classList.contains('srp-action-spacer')).map((e) => e.id));
+  assert.deepEqual(order.slice(3, 6), ['archiveBtn', 'syllGenrePick', 'undoBtn']);
+  assert.deepEqual(await page.evaluate(() => Array.from(document.querySelectorAll('#syllGenreSelect option')).map((o) => o.value)),
+    ['rap', 'pop', 'rock', 'country', 'rnb', 'worship', 'ballad', 'folk', 'edm']);
+  for (const width of [320, 360, 390]) {
+    await page.setViewportSize({ width, height: 760 }); await sleep(150);
+    const fit = await page.evaluate(() => { const row = document.getElementById('archiveBtn').parentElement; return row.scrollWidth <= row.clientWidth; });
+    assert.ok(fit, `toolbar overflows at ${width}px`);
+  }
+  await page.setViewportSize({ width: 390, height: 760 });
+
+  // 10 and 5 syllables. Rap (default): 10 green, 5 red.
+  await typeFull(page, 'go go go go go go go go go go\ngo go go go go'); await blur(page); await sleep(500);
+  const full = () => page.evaluate(() => Array.from(document.querySelectorAll('.fullLineSyllable')).map((e) => `${e.textContent}:${[...e.classList].find((c) => /^syl(Red|Yellow|Green)$/.test(c))}`));
+  assert.deepEqual(await full(), ['10:sylGreen', '5:sylRed']);
+  assert.equal(await page.textContent('#syllGenreShort'), 'RAP');
+
+  await page.selectOption('#syllGenreSelect', 'pop'); await sleep(200);
+  assert.deepEqual(await full(), ['10:sylGreen', '5:sylYellow']);
+  assert.equal(await page.textContent('#syllGenreShort'), 'POP');
+  assert.match(await page.textContent('#syllGenreToast'), /Pop: green 6–10/);
+  await page.selectOption('#syllGenreSelect', 'edm'); await sleep(200);
+  assert.deepEqual(await full(), ['10:sylRed', '5:sylGreen']);
+
+  // The cards use the same colours.
+  await page.keyboard.press('ArrowRight'); await sleep(500);
+  const pills = () => page.evaluate(() => Array.from(document.querySelectorAll('.syllPill')).map((e) => `${e.textContent.replace(/\D+/g, '')}:${[...e.classList].find((c) => /^syl(Red|Yellow|Green)$/.test(c))}`));
+  assert.deepEqual((await pills()).slice(0, 2), ['10:sylRed', '5:sylGreen']);
+  await page.selectOption('#syllGenreSelect', 'ballad'); await sleep(200);
+  assert.deepEqual((await pills()).slice(0, 2), ['10:sylYellow', '5:sylGreen']);
+  await sleep(600);
+  assert.equal((await stored(page))[0].syllGenre, 'ballad');
+
+  // Saved with the song: survives a reload; another song keeps its own genre.
+  await open(page);
+  assert.equal(await page.inputValue('#syllGenreSelect'), 'ballad');
+  page.onDialog = (d) => (d.type() === 'prompt' ? d.accept('Second song') : d.accept());
+  await page.click('#newProjectBtn'); await sleep(500);
+  assert.equal(await page.inputValue('#syllGenreSelect'), 'ballad', 'a new song starts with the last genre picked');
+  await page.selectOption('#syllGenreSelect', 'country'); await sleep(600);
+  const songs = await stored(page);
+  await selectSong(page, songs.find((s) => s.syllGenre === 'ballad').name); await sleep(500);
+  assert.equal(await page.inputValue('#syllGenreSelect'), 'ballad');
+  assert.equal(await page.textContent('#syllGenreShort'), 'BALLD');
+  noErrors(page);
+  await ctx.close();
+});
+
 await test('Link SRP signed in on a phone, coming from an empty Chord Rider: explains, lists the projects, links, follows into CRP, unlinks', async () => {
   const user = await newUser();
   const songId = `song-${uniq()}`;

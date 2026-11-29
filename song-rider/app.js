@@ -8532,17 +8532,116 @@ function manualBeatsFromSlashes(lyrics){
   return parts.map(x => String(x || "").trim());
 }
 
-function syllToneClass(n){
+// Syllable colours per genre. Counts are per lyric line (one card line).
+// green = the sweet spot, yellow = workable but a little short or long, red = outside yellow.
+// Rap keeps the original rules (green 8–13, yellow 6–7 and 14–15, red 1–5 and 16+).
+const SYLL_GENRE_KEY = "srp-syllable-genre-v1";
+const SYLL_GENRES = [
+  { id:"rap",     short:"RAP",   label:"Hip-hop / Rap",          green:[8,13], yellow:[6,15], why:"Fast, packed flows: 8–13 syllables a bar." },
+  { id:"pop",     short:"POP",   label:"Pop",                    green:[6,10], yellow:[4,12], why:"Short, catchy, singable lines." },
+  { id:"rock",    short:"ROCK",  label:"Rock",                   green:[5,9],  yellow:[4,11], why:"Punchy lines with room to belt." },
+  { id:"country", short:"CNTRY", label:"Country",                green:[7,11], yellow:[5,13], why:"Storytelling lines carry more words." },
+  { id:"rnb",     short:"R&B",   label:"R&B / Soul",             green:[5,9],  yellow:[3,11], why:"Fewer words, room for runs and melisma." },
+  { id:"worship", short:"WRSHP", label:"Worship / Gospel",       green:[6,9],  yellow:[4,11], why:"Easy for a congregation to sing together (hymn lines run 6–8)." },
+  { id:"ballad",  short:"BALLD", label:"Ballad",                 green:[4,8],  yellow:[3,10], why:"Slow, held notes: fewer syllables per line." },
+  { id:"folk",    short:"FOLK",  label:"Folk / Singer-songwriter", green:[7,12], yellow:[5,14], why:"Conversational, word-rich verses." },
+  { id:"edm",     short:"EDM",   label:"EDM / Dance",            green:[3,7],  yellow:[2,9],  why:"Short hooks and chants that repeat." }
+];
+const SYLL_GENRE_DEFAULT = "rap";
+function syllGenreById(id){
+  return SYLL_GENRES.find(g => g.id === id) || null;
+}
+function deviceSyllGenre(){
+  try{
+    const v = localStorage.getItem(SYLL_GENRE_KEY);
+    if(syllGenreById(v)) return v;
+  }catch{}
+  return SYLL_GENRE_DEFAULT;
+}
+// The song's own genre wins; a song that never picked one uses the last genre picked on this device.
+function activeSyllGenre(){
+  const own = syllGenreById(state?.project?.syllGenre);
+  return own || syllGenreById(deviceSyllGenre()) || SYLL_GENRES[0];
+}
+function syllRangeText(g){
+  const [gl, gh] = g.green, [yl, yh] = g.yellow;
+  const parts = [];
+  if(yl < gl) parts.push(yl === gl - 1 ? `${yl}` : `${yl}–${gl - 1}`);
+  if(yh > gh) parts.push(gh + 1 === yh ? `${yh}` : `${gh + 1}–${yh}`);
+  return `green ${gl}–${gh}, yellow ${parts.join(" and ")}, red ${yl > 1 ? (yl === 2 ? "1" : `1–${yl - 1}`) + " and " : ""}${yh + 1}+`;
+}
+function syllToneClassFor(n, g){
   n = n|0;
-
-  // Red: 1–5 & 16+
-  if(n >= 16 || (n >= 1 && n <= 5)) return "sylRed";
-
-  // Yellow: 6–7 & 14–15
-  if((n >= 6 && n <= 7) || (n >= 14 && n <= 15)) return "sylYellow";
-
-  // Green: 8–13 (also covers 0 gracefully)
-  return "sylGreen";
+  if(n <= 0) return "sylGreen"; // empty line: no warning
+  if(n >= g.green[0] && n <= g.green[1]) return "sylGreen";
+  if(n >= g.yellow[0] && n <= g.yellow[1]) return "sylYellow";
+  return "sylRed";
+}
+function syllToneClass(n){
+  return syllToneClassFor(n, activeSyllGenre());
+}
+// Recolour every count already on screen (cards, Full view, performance view) without a re-render.
+function recolorSyllableCounts(){
+  const g = activeSyllGenre();
+  document.querySelectorAll(".syllPill, .fullLineSyllable, .fullPerfSyllable").forEach(node => {
+    const m = String(node.textContent || "").match(/\d+/);
+    if(!m) return;
+    node.classList.remove("sylRed","sylYellow","sylGreen");
+    node.classList.add(syllToneClassFor(parseInt(m[0], 10), g));
+  });
+}
+function syncSyllGenrePicker(){
+  const g = activeSyllGenre();
+  const sel = document.getElementById("syllGenreSelect");
+  if(sel && sel.value !== g.id) sel.value = g.id;
+  const short = document.getElementById("syllGenreShort");
+  if(short) short.textContent = g.short;
+  const wrap = document.getElementById("syllGenrePick");
+  if(wrap){
+    wrap.title = `Syllable colours: ${g.label} (${syllRangeText(g)} syllables per line)`;
+    wrap.dataset.genre = g.id;
+  }
+}
+function setSyllGenre(id){
+  const g = syllGenreById(id);
+  if(!g) return;
+  try{ localStorage.setItem(SYLL_GENRE_KEY, g.id); }catch{}
+  if(state.project && state.project.syllGenre !== g.id){
+    state.project.syllGenre = g.id;
+    upsertProject(state.project);
+  }
+  syncSyllGenrePicker();
+  recolorSyllableCounts();
+  try{ srpGenreToast(`${g.label}: ${syllRangeText(g)} syllables per line. ${g.why}`); }catch{}
+}
+function srpGenreToast(text){
+  let t = document.getElementById("syllGenreToast");
+  if(!t){
+    t = document.createElement("div");
+    t.id = "syllGenreToast";
+    t.className = "syllGenreToast";
+    t.setAttribute("role", "status");
+    t.setAttribute("aria-live", "polite");
+    document.body.appendChild(t);
+  }
+  t.textContent = text;
+  t.classList.add("show");
+  clearTimeout(srpGenreToast._timer);
+  srpGenreToast._timer = setTimeout(() => t.classList.remove("show"), 4200);
+}
+function wireSyllGenrePicker(){
+  const sel = document.getElementById("syllGenreSelect");
+  if(!sel || sel.dataset.wired) return;
+  sel.dataset.wired = "1";
+  sel.textContent = "";
+  for(const g of SYLL_GENRES){
+    const opt = document.createElement("option");
+    opt.value = g.id;
+    opt.textContent = `${g.label} (green ${g.green[0]}–${g.green[1]})`;
+    sel.appendChild(opt);
+  }
+  sel.addEventListener("change", () => setSyllGenre(sel.value));
+  syncSyllGenrePicker();
 }
 
 // Full Song View syllable counts + beat-boundary dividers.
@@ -12800,6 +12899,7 @@ if(el.capoInput){
 }
 
 ensureCapoStepToggle();
+  syncSyllGenrePicker();
 
   updateKeyFromAllNotes();
   refreshDisplayedNoteCells();
@@ -13651,6 +13751,8 @@ function wireAudioProgressControl(){
   if(state.notesOpen) renderNotesFromProject();
     ensureCapoStepToggle();
     injectHeaderControlTightStyle();
+  wireSyllGenrePicker();
+  syncSyllGenrePicker();
 }
 
 
@@ -16845,6 +16947,7 @@ async function init(){
   }
 
   stopBeatClock();
+  try{ wireSyllGenrePicker(); }catch(err){ console.warn("Genre picker setup failed", err); }
   // v2.4.8: integration runs before this async init finishes. Signal completion so
   // the linked CRP project can be re-applied after startup/cloud restoration.
   try{ window.__SRP_INIT_DONE=true; window.dispatchEvent(new Event('srp-init-done')); }catch{}
