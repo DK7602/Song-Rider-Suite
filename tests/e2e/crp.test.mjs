@@ -116,6 +116,15 @@ async function main() {
     await page.click('#scaleRiderBtn'); await page.click('[data-g="Pop"]'); await page.click('[data-s="Contemporary"]');
     const first = await page.$eval('.sr-prog .sr-prog-chords', e => e.textContent);
     assert.equal(first, 'C • G • Am • F');
+    // The song key's notes, numbered, sit in the toolbar beside Scales.
+    assert.deepEqual(await page.$$eval('.sr-toolbar .sr-key-note', els => els.map(e => `${e.querySelector('small').textContent}${e.querySelector('b').textContent}`)),
+      ['1A', '2B', '3C', '4D', '5E', '6F', '7G']);
+    await page.click('#srFav');
+    assert.equal(await page.$$eval('.sr-toolbar .sr-key-note b', els => els.map(e => e.textContent).join(' ')), 'A B C D E F G', 'Favorites shows the key notes too');
+    await page.click('.sr-back'); await page.click('.sr-back');
+    await page.fill('#keyInput', 'Bb'); await page.dispatchEvent('#keyInput', 'input');
+    await page.click('[data-s="Contemporary"]');
+    assert.equal(await page.$$eval('.sr-toolbar .sr-key-note b', els => els.map(e => e.textContent).join(' ')), 'Bb C D Eb F G A');
     await page.keyboard.press('Escape');
     assert.equal(await page.$('.sr-layer'), null, 'Escape closes Scale Rider');
     assert.equal(await page.evaluate(() => document.activeElement.id), 'scaleRiderBtn', 'focus returns to the trigger');

@@ -53,6 +53,11 @@
 - The sounds are served by the app itself and kept on the device after first use, so they load faster
   and work offline. The old General MIDI sounds remain as an automatic backup.
 
+### Scale Rider: the key's notes, numbered
+With a Key set, the progression and Favorites pages show the key's notes numbered 1–7 beside the Scales button
+(major scale for a major key, natural minor for a minor key, spelled for the key: Bb major = Bb C D Eb F G A,
+C# major = C# D# E# F# G# A# B#). On narrow phones (about 380 px and under) they go on their own row.
+
 ### Song Rider Pro: line numbers in the Full Song View
 A small number in the left margin of each section counts its lyric lines (bars): blank lines between bars,
 chord rows and headings are not counted, and a heading inside a section starts the count again. The numbers
