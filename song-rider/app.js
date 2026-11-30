@@ -9447,35 +9447,129 @@ function exportLyricLineTable(line){
 // Spaces that survive in browsers, print and Google Docs (which drops plain runs of spaces).
 function exportNbsp(text){ return escapeHtml(String(text ?? "")).replace(/ /g, "&nbsp;"); }
 
-// A chord row over its lyric line as one two-row table: the lyric is cut where each chord starts and
-// every piece sits under its own chord, so each chord stays on its syllable at any page width, in print
-// and in Google Docs. A chord past the end of the lyric keeps its distance; chords never touch.
-function exportChordLyricPairTable(chordLine, lyricLine){
-  const chordRow = String(chordLine ?? "").replace(/\t/g, "    ").replace(/\u00A0/g, " ");
-  const lyric = String(lyricLine ?? "").replace(/\t/g, "    ").replace(/\u00A0/g, " ").replace(/\s+$/, "");
+// ---- Export options (asked each time ⬇️ is tapped; the last choice is remembered on this device) ----
+const SRP_EXPORT_OPTS_KEY = "srp-export-options-v1";
+const SRP_EXPORT_DEFAULTS = { chords:true, beats:false, bars:false, syllables:false };
+function getExportOptions(){
+  const out = { ...SRP_EXPORT_DEFAULTS };
+  try{
+    const v = JSON.parse(localStorage.getItem(SRP_EXPORT_OPTS_KEY) || "null");
+    if(v && typeof v === "object") for(const k of Object.keys(out)) if(typeof v[k] === "boolean") out[k] = v[k];
+  }catch{}
+  return out;
+}
+function saveExportOptions(o){
+  try{ localStorage.setItem(SRP_EXPORT_OPTS_KEY, JSON.stringify(o)); }catch{}
+}
+let srpExportOpts = { ...SRP_EXPORT_DEFAULTS };
+const SRP_EXPORT_SYL_COLORS = { sylGreen:"#15803d", sylYellow:"#b45309", sylRed:"#dc2626" };
+const SRP_EXPORT_CHORD_STYLE = `${SRP_EXPORT_MONO}font-weight:900;color:#c00000;`;
+const SRP_EXPORT_LYRIC_STYLE = `${SRP_EXPORT_MONO}font-weight:700;color:#111;`;
+
+function exportNormLine(line){ return String(line ?? "").replace(/\t/g, "    ").replace(/ /g, " "); }
+
+// Lyric characters from..to (columns of the line). A beat boundary is drawn as a thin line through the
+// space between beats (or in place of a "/" split) without changing the width, so chords keep their place.
+// The line is a border, not a background, so it prints.
+const SRP_EXPORT_BEAT_MARK = `<span class="srp-beat" style="display:inline-block;width:0;height:1.1em;border-left:1.5px solid #9aa0a8;margin-left:-.5ch;margin-right:calc(.5ch - 1.5px);vertical-align:-.25em;"></span>`;
+function exportLyricRun(raw, from, to, beatSet, keepSpaces){
+  let html = "";
+  for(let i = from; i < to; i++){
+    const ch = i < raw.length ? raw[i] : " ";
+    if(beatSet && beatSet.has(i)){ html += (keepSpaces ? "&nbsp;" : " ") + SRP_EXPORT_BEAT_MARK; continue; }
+    html += ch === " " ? (keepSpaces ? "&nbsp;" : " ") : escapeHtml(ch);
+  }
+  return html;
+}
+
+// What the options add to one lyric line: bar number, syllable count (coloured by the song's genre) and
+// beat boundaries. Chord rows and headings get none of these.
+function exportLineExtras(lyric, barNo){
+  const o = srpExportOpts, x = { barNo:null, syl:null, beats:null };
+  const t = String(lyric || "").trim();
+  if(!t) return x;
+  if(o.bars && barNo) x.barNo = barNo;
+  if(o.syllables){
+    const n = countSyllablesInline(t);
+    if(n) x.syl = { n, color: SRP_EXPORT_SYL_COLORS[syllToneClassFor(n, activeSyllGenre())] || "#111" };
+  }
+  if(o.beats){
+    const idx = _fullBeatBoundaryCharIndexes(String(lyric).replace(/\s+$/, ""));
+    if(idx.length) x.beats = new Set(idx);
+  }
+  return x;
+}
+function exportBarNoHtml(n){
+  return `<span class="srp-barno" style="display:inline-block;min-width:18px;font-family:Arial,Helvetica,sans-serif;font-size:10px;font-weight:700;color:#8a9099;text-align:right;">${n}</span>`;
+}
+function exportSylHtml(syl){
+  return `<span class="srp-syl" style="font-family:Arial,Helvetica,sans-serif;font-size:12px;font-weight:900;color:${syl.color};vertical-align:.3em;">${syl.n}</span>`;
+}
+
+// A lyric line with its chord row (either may be empty) as a one-row table. Each cell is one word, or the
+// gap before a chord past the lyric, with its chords on top and its letters below, so every chord stays
+// over its letter. A chord inside a word stays in that word's cell. Chords never touch: a crowded chord
+// opens a gap in the lyric under it. In a browser and in print the cells wrap like words, so long lines
+// fit a phone; Google Docs ignores the page style and keeps it a one-row table.
+function exportLineTable(chordLine, lyricLine, extras = {}){
+  const chordRow = exportNormLine(chordLine);
+  const lyric = exportNormLine(lyricLine).replace(/\s+$/, "");
   const chords = [];
   const re = /\S+/g; let m;
-  while((m = re.exec(chordRow))) chords.push({ text: m[0], col: m.index });
-  const end = Math.max(lyric.length, ...chords.map(c => c.col + 1));
-  const cuts = [...new Set([0, ...chords.map(c => c.col)])].sort((a, b) => a - b);
-  const top = [], bottom = [];
-  cuts.forEach((start, i) => {
-    const stop = i + 1 < cuts.length ? cuts[i + 1] : end;
-    const chord = chords.find(c => c.col === start);
-    const piece = lyric.slice(start, stop).padEnd(Math.max(0, stop - start), " ");
-    top.push(`<td nowrap style="padding:0 ${chord ? "8px" : "0"} 0 0;border:0;vertical-align:bottom;white-space:nowrap;${SRP_EXPORT_MONO}font-weight:900;color:#c00000;">${chord ? escapeHtml(chord.text) : ""}</td>`);
-    bottom.push(`<td nowrap style="padding:0;border:0;vertical-align:top;white-space:nowrap;${SRP_EXPORT_MONO}font-weight:700;color:#111;">${piece ? exportNbsp(piece) : ""}</td>`);
+  while((m = re.exec(chordRow))) chords.push({ text:m[0], col:m.index });
+  const hasChords = chords.length > 0, hasLyric = !!lyric.trim();
+  const end = Math.max(lyric.length, ...chords.map(c => c.col + c.text.length));
+  const isSpace = (i) => i >= lyric.length || lyric[i] === " ";
+  const cutSet = new Set([0]);
+  for(let i = 1; i < end; i++) if(!isSpace(i) && isSpace(i - 1)) cutSet.add(i);
+  chords.forEach(c => { if(isSpace(c.col)) cutSet.add(c.col); });
+  const cuts = [...cutSet].filter(c => c < end).sort((p, q) => p - q);
+  const tdStyle = "padding:0;border:0;vertical-align:bottom;white-space:nowrap;";
+  const cells = [];
+  if(extras.barNo){
+    cells.push(`<td class="srp-barno-cell" nowrap style="${tdStyle}padding-right:6px;">` +
+      (hasChords ? `<span style="${SRP_EXPORT_CHORD_STYLE}">&nbsp;</span><br>` : "") + exportBarNoHtml(extras.barNo) + `</td>`);
+  }
+  cuts.forEach((start, ci) => {
+    const stop = ci + 1 < cuts.length ? cuts[ci + 1] : end;
+    const last = ci + 1 === cuts.length;
+    let chordText = "", lyrHtml = "", lyrPos = start, shift = 0;
+    for(const c of chords.filter(c => c.col >= start && c.col < stop)){
+      let target = c.col - start + shift;
+      const minCol = chordText.length ? chordText.length + 1 : 0;
+      if(target < minCol){
+        const pad = minCol - target;
+        lyrHtml += exportLyricRun(lyric, lyrPos, c.col, extras.beats, true) + "&nbsp;".repeat(pad);
+        lyrPos = c.col; shift += pad; target += pad;
+      }
+      chordText += " ".repeat(target - chordText.length) + c.text;
+    }
+    lyrHtml += exportLyricRun(lyric, lyrPos, stop, extras.beats, true);
+    let lyrLen = (stop - start) + shift;
+    // Keep one space between this cell's last chord and the next chord.
+    const nextChord = last ? null : chords.find(c => c.col >= stop);
+    if(nextChord && chordText){
+      const pad = chordText.length + 1 - (lyrLen + (nextChord.col - stop));
+      if(pad > 0){ lyrHtml += "&nbsp;".repeat(pad); lyrLen += pad; }
+    }
+    if(!hasLyric) chordText = chordText.padEnd(last ? chordText.length : lyrLen, " ");
+    if(last && extras.syl) lyrHtml = lyrHtml.replace(/(&nbsp;)+$/, "") + "&nbsp;" + exportSylHtml(extras.syl);
+    const top = hasChords ? `<span style="${SRP_EXPORT_CHORD_STYLE}">${chordText ? exportNbsp(chordText) : "&nbsp;"}</span>` : "";
+    const bottom = hasLyric ? `<span style="${SRP_EXPORT_LYRIC_STYLE}">${lyrHtml || "&nbsp;"}</span>` : "";
+    cells.push(`<td nowrap style="${tdStyle}">${top}${top && bottom ? "<br>" : ""}${bottom}</td>`);
   });
-  return `<table role="presentation" border="0" cellspacing="0" cellpadding="0" style="border-collapse:collapse;border-spacing:0;margin:0;padding:0;"><tbody><tr>${top.join("")}</tr><tr>${bottom.join("")}</tr></tbody></table>`;
+  const cls = `srp-line${extras.barNo ? " has-bar" : ""}`;
+  return `<table class="${cls}" role="presentation" border="0" cellspacing="0" cellpadding="0" style="border-collapse:collapse;border-spacing:0;margin:0;padding:0${extras.barNo ? " 0 0 24px" : ""};"><tbody><tr>${cells.join("")}</tr></tbody></table>`;
 }
-// A chord row with no lyric under it (intro, instrumental): spacing kept as written.
-function exportChordOnlyLine(line){
-  const raw = String(line ?? "").replace(/\t/g, "    ").replace(/\u00A0/g, " ").replace(/\s+$/, "");
-  return `<div style="${SRP_EXPORT_MONO}font-weight:900;color:#c00000;white-space:nowrap;">${exportNbsp(raw) || "&nbsp;"}</div>`;
-}
-function exportLyricOnlyLine(line){
-  const raw = String(line ?? "").replace(/\t/g, "    ").replace(/\u00A0/g, " ").replace(/\s+$/, "");
-  return `<div style="${SRP_EXPORT_MONO}font-weight:700;color:#111;white-space:pre-wrap;">${exportHtmlPreserveSpacing(raw) || "&nbsp;"}</div>`;
+// A lyric line with no chord row: plain wrapping text (with the options' extras).
+function exportLyricOnlyLine(line, extras = {}){
+  const raw = exportNormLine(line).replace(/\s+$/, "");
+  const lead = (raw.match(/^ */) || [""])[0].length;
+  const body = extras.beats ? exportLyricRun(raw, 0, raw.length, extras.beats, false) : escapeHtml(raw);
+  const text = (lead && !extras.beats ? "&nbsp;".repeat(lead) + escapeHtml(raw.slice(lead)) : body) || "&nbsp;";
+  return `<div class="srp-lyric-line${extras.barNo ? " has-bar" : ""}" style="${SRP_EXPORT_LYRIC_STYLE}white-space:pre-wrap;">` +
+    (extras.barNo ? exportBarNoHtml(extras.barNo) + `<span style="display:inline-block;width:6px;"></span>` : "") +
+    text + (extras.syl ? "&nbsp;" + exportSylHtml(extras.syl) : "") + `</div>`;
 }
 
 function exportTextToHtmlBlocks(fullText){
@@ -9517,6 +9611,15 @@ function exportTextToHtmlBlocks(fullText){
       else src.push(line);
     }
     const out = [];
+    const showChords = srpExportOpts.chords !== false;
+    // Bar numbers count lyric lines like the Full Song View: per section, again from 1 after a heading.
+    let barNo = 0;
+    const lyricLine = (chordRow, lyric) => {
+      const t = String(lyric || "").trim();
+      if(_fullPerf_isHeadingLine(t)){ barNo = 0; return exportLyricOnlyLine(lyric); }
+      const extras = exportLineExtras(lyric, ++barNo);
+      return chordRow && showChords ? exportLineTable(chordRow, lyric, extras) : exportLyricOnlyLine(lyric, extras);
+    };
     for(let i = 0; i < src.length; i++){
       const line = src[i];
       if(!line.trim()){ out.push(`<div style="height:.72em;line-height:.72em;">&nbsp;</div>`); continue; }
@@ -9526,12 +9629,12 @@ function exportTextToHtmlBlocks(fullText){
         while(k < src.length && !src[k].trim()) k++;
         const next = k < src.length ? src[k] : "";
         if(next.trim() && !isSrpChordRow(next) && !_parseBreakLine(next) && !importHeadingTitleFromLine(next.trim())){
-          out.push(exportChordLyricPairTable(line, next));
+          out.push(lyricLine(line, next));
           i = k;
-        }else out.push(exportChordOnlyLine(line));
+        }else if(showChords) out.push(exportLineTable(line, ""));
         continue;
       }
-      out.push(exportLyricOnlyLine(line));
+      out.push(lyricLine("", line));
     }
     const bodyLines = out.join("\n");
 
@@ -9552,7 +9655,8 @@ function buildFullPreviewText(){
   return body || "(No lyrics/notes yet - start typing in a section)";
 }
 
-function buildFullPreviewHtmlDoc(title){
+function buildFullPreviewHtmlDoc(title, opts){
+  srpExportOpts = { ...SRP_EXPORT_DEFAULTS, ...(opts || {}) };
   const projectName = String(state.project?.name || "Song Rider Pro").trim() || "Song Rider Pro";
   const bpmVal  = clamp(parseInt(state.bpm ?? el?.bpmInput?.value ?? 0, 10) || 0, 40, 240);
   const capoRaw = parseInt(state.capo ?? el?.capoInput?.value ?? 0, 10);
@@ -9605,6 +9709,12 @@ function buildFullPreviewHtmlDoc(title){
   .srp-export-chord{color:#c00000;font-weight:900;}
   .srp-export-lyric{color:#111;font-weight:700;}
   .srp-export-blank{height:.72em;line-height:.72em;}
+  /* A line's word cells wrap like words on a narrow screen and in print. */
+  table.srp-line,table.srp-line>tbody,table.srp-line>tbody>tr{display:block;}
+  table.srp-line>tbody>tr>td{display:inline-block;vertical-align:bottom;}
+  table.srp-line.has-bar .srp-barno-cell{margin-left:-24px;}
+  .srp-lyric-line.has-bar{padding-left:24px;text-indent:-24px;}
+  .srp-barno{font-size:10px;}
   @media print{
     body{margin:0;}
     .srp-export-section,.srp-export-section tr,.srp-export-section td{break-inside:avoid-page!important;page-break-inside:avoid!important;}
@@ -9621,7 +9731,47 @@ ${bodyHtml}
 /***********************
 EXPORT
 ***********************/
-async function exportFullPreview(){
+// ⬇️ asks what to print, then downloads. Choices are remembered on this device.
+function openExportOptions(){
+  document.getElementById("exportOptionsModal")?.remove();
+  const o = getExportOptions();
+  const g = activeSyllGenre();
+  const wrap = document.createElement("div");
+  wrap.id = "exportOptionsModal";
+  wrap.className = "srpExportModal";
+  wrap.innerHTML = `<div class="srpExportCard" role="dialog" aria-modal="true" aria-labelledby="exportOptionsTitle">
+      <div class="srpExportTitle" id="exportOptionsTitle">Download a printable page</div>
+      <div class="srpExportSub">Include:</div>
+      <label class="srpExportOpt"><input type="checkbox" id="exportOptChords"> <span><b>Chords</b><small>Red chords over the lyrics</small></span></label>
+      <label class="srpExportOpt"><input type="checkbox" id="exportOptBeats"> <span><b>Beat lines</b><small>Thin lines between the beats (syllable breaks)</small></span></label>
+      <label class="srpExportOpt"><input type="checkbox" id="exportOptBars"> <span><b>Bar numbers</b><small>1, 2, 3… before each line of a section</small></span></label>
+      <label class="srpExportOpt"><input type="checkbox" id="exportOptSyllables"> <span><b>Syllable counts</b><small>After each line, coloured for ${escapeHtml(g.label)}</small></span></label>
+      <div class="srpExportBtns"><button type="button" id="exportCancelBtn" class="srpExportCancel">Cancel</button><button type="button" id="exportGoBtn" class="srpExportGo">Download</button></div>
+    </div>`;
+  document.body.appendChild(wrap);
+  const box = { chords:"#exportOptChords", beats:"#exportOptBeats", bars:"#exportOptBars", syllables:"#exportOptSyllables" };
+  for(const [k, sel] of Object.entries(box)) wrap.querySelector(sel).checked = !!o[k];
+  const trigger = document.activeElement;
+  const close = () => {
+    wrap.remove();
+    document.removeEventListener("keydown", onKey, true);
+    try{ trigger?.focus?.(); }catch{}
+  };
+  const onKey = (e) => { if(e.key === "Escape"){ e.preventDefault(); e.stopPropagation(); close(); } };
+  document.addEventListener("keydown", onKey, true);
+  wrap.addEventListener("click", (e) => { if(e.target === wrap) close(); });
+  wrap.querySelector("#exportCancelBtn").addEventListener("click", close);
+  wrap.querySelector("#exportGoBtn").addEventListener("click", () => {
+    const picked = {};
+    for(const [k, sel] of Object.entries(box)) picked[k] = !!wrap.querySelector(sel).checked;
+    saveExportOptions(picked);
+    close();
+    exportFullPreview(picked);
+  });
+  wrap.querySelector("#exportGoBtn").focus();
+}
+
+async function exportFullPreview(opts){
   let lastErr = null;
   try{
     const plain = buildFullPreviewText();
@@ -9635,7 +9785,7 @@ async function exportFullPreview(){
       .trim() || "Song Rider Pro";
 
     const htmlName = `${safeName} - Full Preview (Print).html`;
-    const htmlDoc = buildFullPreviewHtmlDoc(`${safeName} - Full Preview`);
+    const htmlDoc = buildFullPreviewHtmlDoc(`${safeName} - Full Preview`, opts || getExportOptions());
     const htmlBlob = new Blob([htmlDoc], { type:"text/html;charset=utf-8" });
 
        // ✅ Most compatible on Android/PWA: download via <a download>
@@ -16343,7 +16493,7 @@ if(el.capoInput){
 
 
   if(el.exportBtn){
-    el.exportBtn.addEventListener("click", (e)=>{ try{ e.preventDefault(); e.stopPropagation(); }catch{} exportFullPreview(); });
+    el.exportBtn.addEventListener("click", (e)=>{ try{ e.preventDefault(); e.stopPropagation(); }catch{} openExportOptions(); });
   }
 
   if(el.notesBtn) el.notesBtn.addEventListener("click", () => {

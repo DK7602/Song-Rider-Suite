@@ -2522,6 +2522,20 @@ html.crp-integrated .srp-action-spacer{min-width:0!important;}
   html.crp-integrated .syllGenrePick .syllGenreShort{font-size:8px;}
   #panelBody .row.nowrap:has(> #syllGenrePick){gap:3px;}
 }
+/* Export options (⬇️) */
+.srpExportModal{position:fixed;inset:0;z-index:100001;background:rgba(0,0,0,.55);display:flex;align-items:center;justify-content:center;padding:16px;}
+.srpExportCard{width:min(380px,100%);background:#171b21;color:#eef1f5;border:1px solid #3d4652;border-radius:16px;padding:16px;box-shadow:0 18px 50px rgba(0,0,0,.45);font-family:ui-sans-serif,system-ui,-apple-system,Segoe UI,Roboto,Arial,sans-serif;}
+.srpExportTitle{font-size:17px;font-weight:900;margin:0 0 4px;}
+.srpExportSub{font-size:12px;font-weight:700;color:#9aa4b2;margin:0 0 8px;}
+.srpExportOpt{display:flex;align-items:flex-start;gap:12px;padding:10px 4px;border-top:1px solid #2a313a;cursor:pointer;}
+.srpExportOpt input{width:22px;height:22px;margin:1px 0 0;flex:0 0 auto;accent-color:#e9c46a;cursor:pointer;}
+.srpExportOpt span{display:flex;flex-direction:column;gap:2px;min-width:0;}
+.srpExportOpt b{font-size:15px;font-weight:850;}
+.srpExportOpt small{font-size:12px;color:#9aa4b2;font-weight:600;}
+.srpExportBtns{display:flex;justify-content:flex-end;gap:10px;margin-top:12px;}
+.srpExportBtns button{height:44px;min-width:96px;padding:0 16px;border-radius:12px;font-size:15px;font-weight:900;cursor:pointer;border:1px solid #3d4652;}
+.srpExportCancel{background:#232a33;color:#eef1f5;}
+.srpExportGo{background:linear-gradient(180deg,#f4d47c,#d9ab37);color:#151109;border-color:#d4aa3f!important;}
 .syllGenreToast{position:fixed;left:50%;bottom:calc(18px + env(safe-area-inset-bottom,0px));transform:translate(-50%,12px);
   max-width:min(92vw,460px);padding:10px 14px;border-radius:12px;background:rgba(20,24,30,.96);color:#f4f6f8;
   border:1px solid #3d4652;box-shadow:0 8px 24px rgba(0,0,0,.35);font-size:13px;font-weight:700;line-height:1.35;
@@ -3788,7 +3802,7 @@ html .fullSectionActions button.fullLyricsMic:focus-visible{outline:2px solid #e
 
 <!-- pdf.mjs and lame.min.js are loaded by app.js on first use (PDF import / MP3 encoding). -->
 <!-- cache-buster -->
-<script src="./app.js?v=3.4.15"></script>
+<script src="./app.js?v=3.4.16"></script>
 <script src="../skins.js?v=3.5.0"></script>
 
 

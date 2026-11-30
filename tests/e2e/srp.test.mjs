@@ -440,30 +440,45 @@ function chordWords(text) {
   }
   return out;
 }
-async function exportPage(page) {
-  const [dl] = await Promise.all([page.waitForEvent('download'), page.click('#exportBtn')]);
+async function exportPage(page, opts = null) {
+  await page.click('#exportBtn');
+  await page.waitForSelector('#exportOptionsModal');
+  if (opts) for (const [k, id] of Object.entries({ chords: 'Chords', beats: 'Beats', bars: 'Bars', syllables: 'Syllables' })) {
+    if (k in opts) await page.setChecked(`#exportOpt${id}`, !!opts[k]);
+  }
+  const [dl] = await Promise.all([page.waitForEvent('download'), page.click('#exportGoBtn')]);
   return readFileSync(await dl.path(), 'utf8');
 }
-// The same, read from where things are drawn in the exported page at a given width.
+// The same, read from where things are drawn in the exported page at a given width. Each line is a
+// table of word cells (chords on top, letters below); a chord belongs to the letter drawn under its left edge.
 async function exportedChordWords(html, width) {
   const ctx = await browser.newContext({ viewport: { width, height: 900 } });
   const p = await ctx.newPage();
   await p.setContent(html);
   const r = await p.evaluate(() => {
     const out = [];
-    for (const t of document.querySelectorAll('table')) {
-      const rows = t.querySelectorAll(':scope > tbody > tr');
-      if (rows.length !== 2 || t.querySelector('table')) continue;
-      const nodes = [...rows[1].children].map((td) => [...td.childNodes].find((n) => n.nodeType === 3)).filter(Boolean);
-      const boxes = [], chars = [];
-      for (const tn of nodes) for (let i = 0; i < tn.length; i++) { const rg = document.createRange(); rg.setStart(tn, i); rg.setEnd(tn, i + 1); const b = rg.getBoundingClientRect(); boxes.push([b.left, b.right]); chars.push(tn.data[i] === ' ' ? ' ' : tn.data[i]); }
+    const textNodes = (el) => { const w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT); const a = []; while (w.nextNode()) a.push(w.currentNode); return a; };
+    for (const t of document.querySelectorAll('table.srp-line')) {
+      const cells = [...t.querySelectorAll('td')].filter((td) => !td.classList.contains('srp-barno-cell'));
+      const chars = [], owner = [], boxes = [];
+      cells.forEach((td, ci) => {
+        const spans = td.querySelectorAll(':scope > span');
+        const ly = spans.length > 1 ? spans[1] : (td.querySelector('br') ? null : null);
+        if (!ly) return;
+        for (const tn of textNodes(ly)) { if (tn.parentElement.classList.contains('srp-syl')) continue; for (let i = 0; i < tn.length; i++) { const rg = document.createRange(); rg.setStart(tn, i); rg.setEnd(tn, i + 1); const b = rg.getBoundingClientRect(); boxes.push([b.left, b.right]); owner.push(ci); chars.push(/\s/.test(tn.data[i]) ? ' ' : tn.data[i]); } }
+      });
+      if (!chars.length) continue;
       const ly = chars.join('');
-      const cw = [...rows[0].children].filter((td) => td.textContent.trim()).map((td) => {
-        const x = td.getBoundingClientRect().left + 0.5;
-        const i = boxes.findIndex(([a, b]) => x >= a && x < b);
-        let w = '(end)';
-        if (i >= 0 && i < ly.trimEnd().length) { let a = i, b = i; while (a > 0 && ly[a - 1] !== ' ') a--; while (b < ly.length && ly[b] !== ' ') b++; w = ly.slice(a, b) || '(space)'; }
-        return [td.textContent.trim(), w];
+      const cw = [];
+      cells.forEach((td, ci) => {
+        const top = td.querySelector(':scope > span'); if (!top || !td.querySelector('br')) return;
+        for (const tn of textNodes(top)) { const re = /\S+/g; let m; while ((m = re.exec(tn.data.replace(/\u00a0/g, ' ')))) {
+          const rg = document.createRange(); rg.setStart(tn, m.index); rg.setEnd(tn, m.index + 1); const x = rg.getBoundingClientRect().left + 0.5;
+          const i = boxes.findIndex(([a, b], k) => owner[k] === ci && x >= a && x < b);
+          let w = '(end)';
+          if (i >= 0 && i < ly.trimEnd().length) { let a = i, b = i; while (a > 0 && ly[a - 1] !== ' ') a--; while (b < ly.length && ly[b] !== ' ') b++; w = ly.slice(a, b) || '(space)'; }
+          cw.push([m[0], w]);
+        } }
       });
       out.push([ly.replace(/\s+/g, ' ').trim(), cw]);
     }
@@ -471,6 +486,13 @@ async function exportedChordWords(html, width) {
   });
   await ctx.close();
   return r;
+}
+
+async function pageOverflow(html, width) {
+  const ctx = await browser.newContext({ viewport: { width, height: 800 } });
+  const p = await ctx.newPage(); await p.setContent(html);
+  const ov = await p.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+  await ctx.close(); return ov;
 }
 
 await test('A chord sheet copied from a website keeps every chord on its word: Full view, card edits and the printed page at any width', async () => {
@@ -485,6 +507,10 @@ await test('A chord sheet copied from a website keeps every chord on its word: F
   assert.deepEqual(chordWords(await fullViewText(page)), want, 'Full view: every chord on its word');
   let html = await exportPage(page);
   for (const w of [390, 1280]) assert.deepEqual(await exportedChordWords(html, w), want, `printed page at ${w}px: every chord on its word`);
+  // With every option on, chords still sit on their words, and nothing runs off a phone screen.
+  const full = await exportPage(page, { chords: true, beats: true, bars: true, syllables: true });
+  for (const w of [390, 1280]) assert.deepEqual(await exportedChordWords(full, w), want, `all options at ${w}px: every chord on its word`);
+  assert.equal(await pageOverflow(full, 360), 0, 'no line runs off a 360px phone');
   assert.doesNotMatch(html, /c00000[^>]*>Amazing/, 'the title line is not printed as chords');
   // Change one chord on the Chorus card: only that line changes, and its other chords stay put.
   for (let i = 0; i < 4; i++) { await blur(page); await page.keyboard.press("ArrowRight"); await sleep(300); }
@@ -495,6 +521,53 @@ await test('A chord sheet copied from a website keeps every chord on its word: F
   assert.deepEqual(chordWords(await fullViewText(page)), after, 'a card edit moves no other chord');
   html = await exportPage(page);
   assert.deepEqual(await exportedChordWords(html, 820), after);
+  noErrors(page);
+  await ctx.close();
+});
+
+await test('Export asks what to include: chords, beat lines, bar numbers, syllable counts (remembered on the device)', async () => {
+  const { ctx, page } = await device(browser, null, { phone: true });
+  await open(page);
+  await page.evaluate((t) => { const ta = document.querySelector('textarea.fullSectionText'); ta.value = t; ta.dispatchEvent(new Event('input', { bubbles: true })); },
+    'Am                G                 F                C\nMan, I watched you come up and go through so much pain and a whole lot more\n\ngo go go go go\n\nG   C\ngo go go go go go go go go go');
+  await sleep(600); await blur(page);
+  // The dialog: defaults to chords only; Cancel downloads nothing.
+  await page.click('#exportBtn');
+  assert.deepEqual(await page.evaluate(() => ['Chords', 'Beats', 'Bars', 'Syllables'].map((k) => document.getElementById(`exportOpt${k}`).checked)), [true, false, false, false]);
+  let downloads = 0; page.on('download', () => downloads++);
+  await page.click('#exportCancelBtn'); await sleep(300);
+  assert.equal(await page.$('#exportOptionsModal'), null); assert.equal(downloads, 0);
+
+  const plain = await exportPage(page);
+  assert.doesNotMatch(plain, /class="(srp-barno|srp-syl|srp-beat)/, 'nothing extra by default');
+  await page.selectOption('#syllGenreSelect', 'pop');
+  const all = await exportPage(page, { chords: true, beats: true, bars: true, syllables: true });
+  const read = async (html) => {
+    const c = await browser.newContext({ viewport: { width: 390, height: 800 } }); const p = await c.newPage(); await p.setContent(html);
+    const r = await p.evaluate(() => ({
+      bars: [...document.querySelectorAll('.srp-barno')].map((e) => e.textContent),
+      syl: [...document.querySelectorAll('.srp-syl')].map((e) => `${e.textContent}:${getComputedStyle(e).color}`),
+      beats: document.querySelectorAll('.srp-beat').length,
+      chords: [...document.querySelectorAll('span')].filter((e) => /192, 0, 0/.test(getComputedStyle(e).color) && e.textContent.trim()).map((e) => e.textContent.trim()),
+      overflow: document.documentElement.scrollWidth - window.innerWidth,
+    }));
+    await c.close(); return r;
+  };
+  const r = await read(all);
+  assert.deepEqual(r.bars, ['1', '2', '3'], 'bar numbers count the lyric lines only');
+  // Pop: 5 syllables is yellow, 10 is green; the long first line is red.
+  assert.deepEqual(r.syl.map((x) => x.split(':')[0]), ['18', '5', '10']);
+  assert.deepEqual(r.syl.map((x) => x.split(':')[1]), ['rgb(220, 38, 38)', 'rgb(180, 83, 9)', 'rgb(21, 128, 61)']);
+  assert.ok(r.beats >= 6, `beat lines drawn (${r.beats})`);
+  assert.deepEqual(r.chords.join(' ').split(/\s+/), ['Am', 'G', 'F', 'C', 'G', 'C']);
+  assert.equal(r.overflow, 0);
+  // Remembered; lyrics only leaves every chord out.
+  await page.click('#exportBtn');
+  assert.deepEqual(await page.evaluate(() => ['Chords', 'Beats', 'Bars', 'Syllables'].map((k) => document.getElementById(`exportOpt${k}`).checked)), [true, true, true, true]);
+  await page.keyboard.press('Escape'); await sleep(200);
+  assert.equal(await page.$('#exportOptionsModal'), null, 'Escape closes the dialog');
+  const lyr = await read(await exportPage(page, { chords: false, beats: false }));
+  assert.deepEqual(lyr.chords, []); assert.equal(lyr.beats, 0); assert.deepEqual(lyr.bars, ['1', '2', '3']);
   noErrors(page);
   await ctx.close();
 });

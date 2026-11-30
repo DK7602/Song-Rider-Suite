@@ -53,6 +53,15 @@
 - The sounds are served by the app itself and kept on the device after first use, so they load faster
   and work offline. The old General MIDI sounds remain as an automatic backup.
 
+### Song Rider Pro export: choose what to include, and long lines fit a phone
+- **⬇️ Export asks what to include**: Chords, Beat lines (the syllable breaks between beats), Bar numbers
+  (1, 2, 3… per section) and Syllable counts (coloured for the song's genre). The choice is remembered on
+  the device; the default is chords only, as before.
+- **Long chord lines no longer run off a phone screen.** Each line is now a row of word cells (chords on
+  top, letters below) that wrap between words in a browser and in print; every chord stays over its letter
+  and moves with its word. A chord inside a word stays in that word. Google Docs keeps each line on one row.
+- A chord over the space between two words no longer adds an extra space to the lyric.
+
 ### Scale Rider: the key's notes, numbered
 With a Key set, the progression and Favorites pages show the key's notes numbered 1–7 beside the Scales button
 (major scale for a major key, natural minor for a minor key, spelled for the key: Bb major = Bb C D Eb F G A,
