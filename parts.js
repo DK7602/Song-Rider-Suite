@@ -133,6 +133,7 @@
   // millions of audio samples on the UI thread while WebAudio playback is running.
   const voxWaveformPeakCache=new Map();
   let micStream=null,micCtx=null,micSource=null,micAnalyser=null,micMeterRaf=0,currentPreview=null;
+  let micOpenedForTake=false;
   let recorder=null,recording=false,recordingPaused=false,recordingResuming=false,recordTimer=null,recordScope=null,recordInsertBeat=0,recordTargetPartId=null,recordStartedFromVox=false,recordResumeBeat=0;
   let recordedSec=0,recordOpenedAtPerf=null; // captured seconds: closed gate spans + the open one
   let leadBarClipboard=null;
@@ -1178,10 +1179,45 @@
   function renderVocalEditor(p=active()){
     if(!p||p.type!=='vocal')return;$('vocalPartTitle').textContent=p.name;if($('vocalTranscript'))$('vocalTranscript').value=p.transcript||'';if($('vocalRepeat'))$('vocalRepeat').checked=p.repeat!==false;$('vocalVolume').value=Math.round(p.volume*100);$('vocalVolumeValue').textContent=`${Math.round(p.volume*100)}%`;renderVocalBacking(p);$('vocalBackingDrums').checked=p.backingDrums!==false;$('vocalBackingVolume').value=Math.round((p.backingVolume??.8)*100);$('vocalBackingVolumeValue').textContent=`${Math.round((p.backingVolume??.8)*100)}%`;$('vocalFxEq').value=p.fx?.eq||'clear';$('vocalFxComp').value=p.fx?.comp||'medium';$('vocalFxReverb').value=String(p.fx?.reverb??.12);$('vocalFxDelay').value=String(p.fx?.delay||0);if($('vocalFxDuck'))$('vocalFxDuck').checked=vocalDucks(p);if($('vocalFxAutotune'))$('vocalFxAutotune').value=String(Math.round(Number(p.fx?.autotune)||0));paintAutotuneSlider();if($('vocalFxAutotuneValue'))$('vocalFxAutotuneValue').textContent=`${Math.round(Number(p.fx?.autotune)||0)}%`;if($('vocalAutotuneKey'))$('vocalAutotuneKey').textContent=vocalAutotuneScale().label;renderVocalTakes(p);updatePartPlaybackButtons();
   }
+  // What went wrong opening the mic, in words a singer can act on (computers mostly: a blocked site
+  // permission, Windows privacy settings, another app holding the mic, no mic at all).
+  function micErrorMessage(e){
+    const n=String(e?.name||''),m=String(e?.message||'');
+    if(n==='NotAllowedError'||n==='SecurityError'||/denied|not allowed/i.test(m))return 'The microphone is blocked. Allow it for this site (the lock or mic icon in the address bar), and on Windows check Settings › Privacy › Microphone, then try again.';
+    if(n==='NotFoundError'||n==='DevicesNotFoundError'||/not found|no device/i.test(m))return 'No microphone was found. Plug one in (or pick one in your computer\'s sound settings) and try again.';
+    if(n==='NotReadableError'||n==='TrackStartError'||n==='AbortError'||/could not start|in use/i.test(m))return 'The microphone could not start. Close other apps that use it (Zoom, Teams, Discord, another tab) and try again.';
+    return m?`Could not start the microphone: ${m}`:'Could not start the microphone.';
+  }
+  // The cleanest mic mode first; a mic or driver that refuses those settings (some computer mics do)
+  // still records with plainer ones.
+  async function openMicStream(){
+    const md=navigator.mediaDevices,clean={echoCancellation:false,noiseSuppression:false,autoGainControl:false};
+    const tries=[{audio:{channelCount:1,sampleRate:{ideal:48000},sampleSize:{ideal:24},...clean}},{audio:clean},{audio:true}];
+    let lastErr=null;
+    for(const c of tries){
+      try{return await md.getUserMedia(c);}
+      catch(e){lastErr=e;if(e?.name==='NotAllowedError'||e?.name==='SecurityError'||e?.name==='NotFoundError')break;}
+    }
+    throw lastErr;
+  }
+  // The recording context runs at the mic's own rate (44.1 kHz on many computers, 16 kHz on a
+  // Bluetooth headset): some browsers cannot connect a mic to a context at another rate.
+  function openMicContext(stream){
+    const AC=window.AudioContext||window.webkitAudioContext,rate=Number(stream.getAudioTracks()[0]?.getSettings?.().sampleRate)||0;
+    const attempts=[rate>=8000&&rate<=192000?{sampleRate:rate}:{sampleRate:48000},undefined];
+    let lastErr=null;
+    for(const opts of attempts){
+      let ctx=null;
+      try{ctx=opts?new AC(opts):new AC();return {ctx,source:ctx.createMediaStreamSource(stream)};}
+      catch(e){lastErr=e;try{ctx?.close();}catch{}}
+    }
+    throw lastErr;
+  }
   async function ensureMic(){
     if(micStream?.active)return micStream;if(!navigator.mediaDevices?.getUserMedia)throw new Error('Microphone recording is not available in this browser.');
-    micStream=await navigator.mediaDevices.getUserMedia({audio:{channelCount:1,sampleRate:{ideal:48000},sampleSize:{ideal:24},echoCancellation:false,noiseSuppression:false,autoGainControl:false}});
-    micCtx=new (window.AudioContext||window.webkitAudioContext)({sampleRate:48000});if(micCtx.state==='suspended')await micCtx.resume();micSource=micCtx.createMediaStreamSource(micStream);micAnalyser=micCtx.createAnalyser();micAnalyser.fftSize=1024;micAnalyser.smoothingTimeConstant=.72;micSource.connect(micAnalyser);startMicMeter();const track=micStream.getAudioTracks()[0];const st=track.getSettings?.()||{};$('vocalMicInfo').textContent=`${track.label||'Phone microphone'} • ${st.sampleRate||micCtx.sampleRate} Hz${st.channelCount?` • ${st.channelCount} ch`:''}`;if($('vocalArmMic')){$('vocalArmMic').textContent='Mic test off';$('vocalArmMic').setAttribute('aria-pressed','true');}return micStream;
+    try{micStream=await openMicStream();}catch(e){throw new Error(micErrorMessage(e));}
+    try{({ctx:micCtx,source:micSource}=openMicContext(micStream));}catch(e){for(const t of micStream.getTracks())try{t.stop();}catch{}micStream=null;throw new Error(micErrorMessage(e));}
+    if(micCtx.state==='suspended')await micCtx.resume();micAnalyser=micCtx.createAnalyser();micAnalyser.fftSize=1024;micAnalyser.smoothingTimeConstant=.72;micSource.connect(micAnalyser);startMicMeter();const track=micStream.getAudioTracks()[0];const st=track.getSettings?.()||{};if($('vocalMicInfo'))$('vocalMicInfo').textContent=`${track.label||'Microphone'} • ${st.sampleRate||micCtx.sampleRate} Hz${st.channelCount?` • ${st.channelCount} ch`:''}`;if($('vocalArmMic')){$('vocalArmMic').textContent='Mic test off';$('vocalArmMic').setAttribute('aria-pressed','true');}return micStream;
   }
   async function disableMic(){
     if(recording)return;cancelAnimationFrame(micMeterRaf);micMeterRaf=0;try{micSource?.disconnect();}catch{}try{micAnalyser?.disconnect();}catch{}for(const t of micStream?.getTracks?.()||[])try{t.stop();}catch{}micStream=null;micSource=null;micAnalyser=null;try{await micCtx?.close();}catch{}micCtx=null;if($('vocalMicMeter'))$('vocalMicMeter').style.width='0%';if($('vocalMicDb'))$('vocalMicDb').textContent='— dB';if($('vocalMicInfo'))$('vocalMicInfo').textContent='Mic test off.';if($('vocalArmMic')){$('vocalArmMic').textContent='Mic check';$('vocalArmMic').setAttribute('aria-pressed','false');}
@@ -1336,6 +1372,7 @@
     if(requestedPartId){const rp=parts.find(x=>x.type==='vocal'&&String(x.id)===String(requestedPartId));if(rp)activePartId=rp.id;}
     const p=active();if(!p||p.type!=='vocal'||recording)return;
     const fromVox=!!options?.voxBox;
+    micOpenedForTake=!micStream?.active;
     try{
       requestPersistentStorage();stopPreview();await ensureMic();stopPlayback();
       recorder=await createRecorder();trackRecordingClocks(true);
@@ -1354,12 +1391,15 @@
       if(fromVox){voxTargetPartId=p.id;updateVoxPlayhead(recordInsertBeat,true);voxStatus(`Recording into ${p.name} from beat ${recordInsertBeat.toFixed(2)}…`);}
       core.status('Recording dry WAV in beat sync. Use headphones so the backing does not bleed into the mic.');updateVoxTransportState();
     }catch(e){
-      console.error(e);core.status(e.message||'Could not start microphone.');
+      console.warn('Recording did not start',e);const msg=e.message||'Could not start microphone.';core.status(msg);
+      // Track Master and the vocal panel cover Chord Rider's status line: say it there too.
+      if(voxBoxOpen)voxStatus(msg);if($('vocalSpeechStatus'))$('vocalSpeechStatus').textContent=msg;
       if(recorder)await recorder.finish(micCtx?.currentTime??0).catch(()=>{});
       recorder=null;recording=false;recordScope=null;recordStartedFromVox=false;recordTargetPartId=null;trackRecordingClocks(false);
       if($('vocalRecordBtn')){$('vocalRecordBtn').classList.remove('recording');$('vocalRecordBtn').disabled=false;}
       if($('vocalStopBtn'))$('vocalStopBtn').disabled=true;
       updateVoxTransportState();
+      if(micOpenedForTake){micOpenedForTake=false;disableMic().catch(()=>{});}
     }
   }
   async function endRecording(){
@@ -1390,7 +1430,12 @@
       if(voxBoxOpen){renderVoxBox();updateVoxPlayhead(insertBeat,true);voxStatus(`${take.name} recorded onto ${p.name} at beat ${insertBeat.toFixed(2)}.`);}
       if(core.loggedIn&&core.currentProjectId){try{if($('vocalSpeechStatus'))$('vocalSpeechStatus').textContent='Uploading and transcribing new take…';await uploadTakeToCloud(take,blob,core.currentProjectId);await transcribeTake(p,take,{quiet:true});core.status(`Saved ${take.name} to cloud and transcribed it.`);}catch(te){console.warn('Automatic cloud transcription pending',te);if($('vocalSpeechStatus'))$('vocalSpeechStatus').textContent=`Take is safe. ${te.message||'Tap Transcribe active take after saving.'}`;core.status(`Saved ${take.name}. Cloud transcription can be retried with Transcribe active take.`);}}else if(stored){if($('vocalSpeechStatus'))$('vocalSpeechStatus').textContent='Take is safe. Save/sign in, then tap Transcribe active take.';core.status(core.loggedIn?`Saved ${take.name} locally. Save the project to enable cloud transcription.`:`Saved ${take.name} locally. Sign in and save to use cloud transcription.`);}
     }catch(e){console.error(e);core.status(`The take was recorded, but saving it failed: ${e.message||e}`);}
-    finally{recordStartedFromVox=false;recordTargetPartId=null;recordInsertBeat=0;recordResumeBeat=0;updateVoxTransportState();}
+    finally{
+      recordStartedFromVox=false;recordTargetPartId=null;recordInsertBeat=0;recordResumeBeat=0;updateVoxTransportState();
+      // The mic was opened for this take: release it, so the browser's mic light goes off and a Bluetooth
+      // headset leaves call mode (which makes all playback sound thin and distorted). Mic check keeps it on.
+      if(micOpenedForTake){micOpenedForTake=false;disableMic().catch(()=>{});}
+    }
   }
   async function toggleRecordingPause(){
     if(!recording||!recorder)return false;
@@ -1441,7 +1486,7 @@
     const ctx=ensureAudio();if(ctx.state==='suspended')await ctx.resume().catch(()=>{});
     const fx=normalizeVocalFx(p.fx);if(fx.autotune>0)await ensureVocalWorklet(ctx);
     const chain=buildVocalChain(ctx,mixInput,fx),source=ctx.createBufferSource();
-    setVocalChainLevel(chain,p.volume,true);source.buffer=buffer;source.connect(chain.input);source.start();
+    setVocalChainLevel(chain,p.volume*vocalTakeTrim(buffer),true);source.buffer=buffer;source.connect(chain.input);source.start();
     currentPreview={source,chain};
     source.onended=()=>{if(currentPreview?.source===source)stopPreview();};
   }
@@ -1671,6 +1716,22 @@
     return soundGain(soundOverride||requestedPartSound(p))*p.volume*(p.type==='lead'?LEAD_OUTPUT_BOOST:1)*scopeGain*mixGain;
   }
   function vocalPartLevel(p){return Math.max(0,Math.min(1.5,Number(p?.volume)||0))*(partAudibleInMix(p)?1:0);}
+  // Takes recorded hotter than the vocal chain is set up for (a computer mic with its boost on, no
+  // automatic gain) drove the master's compressor and limiter so hard that the instruments pumped and
+  // distorted while the vocal played. A take is brought down to the level the chain was measured at
+  // (-24 dBFS RMS while singing); quieter takes are left as they are.
+  const VOCAL_TARGET_RMS_DB=-24,vocalTakeTrims=new WeakMap();
+  function vocalTakeTrim(buffer){
+    if(!buffer)return 1;let t=vocalTakeTrims.get(buffer);if(t!=null)return t;
+    const rate=buffer.sampleRate,block=Math.max(1,Math.round(rate*.05)),chs=[];for(let c=0;c<buffer.numberOfChannels;c++)chs.push(buffer.getChannelData(c));
+    const powers=[];
+    for(let s0=0;s0+block<=buffer.length;s0+=block){let sum=0;for(const d of chs)for(let i=s0;i<s0+block;i++)sum+=d[i]*d[i];powers.push(sum/(block*chs.length));}
+    // Singing only: blocks above -50 dBFS, then those within 10 dB of their average (like loudness metering).
+    const loud=powers.filter(x=>x>1e-5),mean=loud.length?loud.reduce((a,b)=>a+b,0)/loud.length:0,sung=loud.filter(x=>x>=mean*.1);
+    const rms=sung.length?Math.sqrt(sung.reduce((a,b)=>a+b,0)/sung.length):0,db=rms>0?20*Math.log10(rms):-120;
+    t=db>VOCAL_TARGET_RMS_DB?Math.max(Math.pow(10,-24/20),Math.pow(10,(VOCAL_TARGET_RMS_DB-db)/20)):1;
+    vocalTakeTrims.set(buffer,t);return t;
+  }
   function clipVolume(e){const v=Number(e?.volume??1);return Number.isFinite(v)?Math.max(0,Math.min(1.5,v)):1;}
   function applyVocalFxLive(p){
     if(!p||!audioCtx)return;
@@ -2295,7 +2356,7 @@
       const e=occ.event,buffer=bufferFor(e);if(!buffer)continue;
       const from=Math.max(occ.start,win.fromBeat),to=Math.min(occ.end,win.endBeat);if(to<=from)continue;
       const at=win.startTime+(from-win.fromBeat)*win.beatSec,offset=Math.max(0,Number(e.trimStartSec)||0)+(from-occ.start)*win.beatSec;
-      const entry=chainFor(p,e),started=startVocalSource(ctx,entry.chain,buffer,at,offset,(to-from)*win.beatSec,clipVolume(e),fadeIn);
+      const entry=chainFor(p,e),started=startVocalSource(ctx,entry.chain,buffer,at,offset,(to-from)*win.beatSec,clipVolume(e)*vocalTakeTrim(buffer),fadeIn);
       if(started)onStart?.(started,p,e,entry);
     }
   }

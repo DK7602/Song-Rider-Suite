@@ -281,6 +281,57 @@ async function autotuneInExport(page) {
   assert.ok(Math.abs(tuned) < 10, `with Auto-Tune at 100% the exported vocal should be on A3, measured ${tuned.toFixed(1)} cents`);
 }
 
+// A take recorded hot (the fake mic peaks at half of full scale, like a computer mic with its boost on) is
+// played at the level the vocal chain is set up for (-24 dBFS RMS while singing), so it no longer drives
+// the master's compressor and limiter into pumping and distorting the instruments.
+async function hotTakeIsLevelMatched(page) {
+  await setChords(page, ['C', 'F', 'G', 'C']);
+  await addPart(page, 'vocal');
+  await recordTake(page, 2200);
+  await page.evaluate(() => {
+    window.__vocalGains = []; const connect = AudioNode.prototype.connect;
+    AudioBufferSourceNode.prototype.connect = function (d, ...r) { if (this.buffer && this.buffer.duration > 1 && d instanceof GainNode) window.__vocalGains.push(d); return connect.call(this, d, ...r); };
+  });
+  await page.evaluate(() => window.CRPParts.startPlayback({ fromBeat: 0 }));
+  await page.waitForFunction(() => window.CRPParts.getPlaybackTiming().ready);
+  await page.waitForTimeout(900);
+  const gains = await page.evaluate(() => window.__vocalGains.map(n => n.gain.value));
+  await page.evaluate(() => window.CRPParts.stopPlayback());
+  assert.ok(gains.length, 'the take played');
+  // Expected: the fake vowel's RMS (computed from the file) brought to -24 dBFS.
+  const pcm = readFileSync(FAKE_MIC); let sum = 0; const n = (pcm.length - 44) / 2;
+  for (let i = 0; i < n; i++) { const v = pcm.readInt16LE(44 + i * 2) / 32768; sum += v * v; }
+  const rmsDb = 10 * Math.log10(sum / n), want = 10 ** ((-24 - rmsDb) / 20), got = gains[0];
+  assert.ok(rmsDb > -20, `fixture is hot (${rmsDb.toFixed(1)} dBFS RMS)`);
+  assert.ok(Math.abs(20 * Math.log10(got / want)) < 2, `hot take played at ${(20 * Math.log10(got)).toFixed(1)} dB, expected about ${(20 * Math.log10(want)).toFixed(1)} dB`);
+}
+// Computer mics: settings a mic refuses fall back to plainer ones; the recording runs at the mic's own
+// rate (44.1 kHz here); the mic is released after the take; a blocked mic is explained in Track Master.
+async function computerMicProblems(page) {
+  await page.evaluate(() => {
+    const md = navigator.mediaDevices, gum = md.getUserMedia.bind(md); window.__micStreams = [];
+    md.getUserMedia = async (c) => {
+      if (window.__micBlocked) throw new DOMException('Permission denied', 'NotAllowedError');
+      if (c?.audio?.sampleRate) { const e = new DOMException('Cannot satisfy constraints', 'OverconstrainedError'); throw e; }
+      const s = await gum(c); window.__micStreams.push(s); return s;
+    };
+    const gs = MediaStreamTrack.prototype.getSettings;
+    MediaStreamTrack.prototype.getSettings = function () { const r = gs.call(this); return this.kind === 'audio' ? { ...r, sampleRate: 44100 } : r; };
+  });
+  await addPart(page, 'vocal');
+  await recordTake(page, 1600);
+  const [v] = await vocalParts(page);
+  assert.equal(v.recordings.length, 1, 'a fussy mic still records');
+  assert.equal(v.recordings[0].sampleRate, 44100, 'recorded at the mic\'s own rate');
+  assert.deepEqual(await page.evaluate(() => window.__micStreams.map(s => s.getAudioTracks()[0].readyState)), ['ended'], 'the mic is released after the take');
+  // Blocked: Track Master says so (Chord Rider's status line is behind it).
+  await page.evaluate(() => { window.__micBlocked = true; window.CRPParts.openTrackMaster(); });
+  await page.waitForSelector('#voxRecordTransportBtn');
+  await tap(page, '#voxRecordTransportBtn'); await page.waitForTimeout(400);
+  assert.match(await page.textContent('#voxBoxStatus'), /microphone is blocked/i);
+  assert.equal(await page.evaluate(() => window.CRPParts.isRecording()), false);
+}
+
 browser = await chromium.launch({ args: ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream', `--use-file-for-fake-audio-capture=${FAKE_MIC}`, '--autoplay-policy=no-user-gesture-required'] });
 console.log(`Baby DAW / Track Master e2e tests against ${BASE}`);
 try {
@@ -293,6 +344,8 @@ try {
   await test('desktop: offline WAV export has the song-range length', () => withPage(DESKTOP, offlineExportLength));
   await test('phone: offline WAV export has the song-range length', () => withPage(PHONE, offlineExportLength));
   await test('desktop: Auto-Tune is applied in the exported WAV (a sharp vocal lands on the note)', () => withPage(DESKTOP, autotuneInExport));
+  await test('desktop: a hot take plays at the vocal chain\'s level (instruments do not pump or distort)', () => withPage(DESKTOP, hotTakeIsLevelMatched));
+  await test('desktop: computer mics: plainer settings, the mic\'s own rate, released after the take, a blocked mic explained', () => withPage(DESKTOP, computerMicProblems));
 } finally { await browser.close(); }
 console.log(`\n${passes} passed, ${failures} failed`);
 process.exit(failures ? 1 : 0);

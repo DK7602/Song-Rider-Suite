@@ -53,6 +53,21 @@
 - The sounds are served by the app itself and kept on the device after first use, so they load faster
   and work offline. The old General MIDI sounds remain as an automatic backup.
 
+### Vocals: recording on a computer, and music that distorted under a vocal
+- **Music distorted while a vocal played.** A take recorded hot (typical of a computer mic with its boost on
+  and no automatic gain) drove the master's compressor and limiter hard: with a vocal at -12 dBFS RMS the
+  instruments dropped about 13 dB and pumped ±4–5 dB with every syllable, with about 3% distortion. A take is
+  now played at the level the vocal chain is set up for (-24 dBFS RMS while singing) when it is louder than
+  that, in playback, take preview and the WAV export; quieter takes are unchanged.
+- **Recording on a computer.**
+  - A mic that refuses the clean settings records with plainer ones.
+  - The recording runs at the mic's own rate (44.1 kHz on many PCs, 16 kHz on a Bluetooth headset), which
+    some browsers require.
+  - Why a recording did not start (mic blocked, missing or in use) is now shown in Track Master and under the
+    vocal part, not only in Chord Rider's status line hidden behind them.
+  - The mic is released after each take (unless Mic check is on), so the browser's mic light goes off and a
+    Bluetooth headset leaves call mode.
+
 ### Beat Maker: half time and double time
 A **Feel** choice in the drum editor (next to Grid): **Half time** plays the pattern at half speed (one
 pattern bar lasts two song bars; a snare on 2 and 4 lands on 3), **Normal**, or **Double time** (twice as
