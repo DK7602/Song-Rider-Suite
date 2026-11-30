@@ -657,6 +657,28 @@ await test('PDF chord charts (typeset two-column with a CCLI footer, and monospa
   }
 });
 
+await test('the BPM box shows all 3 digits on a computer and a phone, even while hovered (no number arrows over the digits)', async () => {
+  for (const phone of [false, true]) {
+    const { ctx, page } = await device(browser, null, { phone });
+    if (!phone) await page.setViewportSize({ width: 1820, height: 800 });
+    await open(page);
+    await page.fill('#bpmInput', '240'); await blur(page);
+    // The box looks the same with the mouse over it (no number arrows appear over the digits).
+    await page.mouse.move(2, 2);
+    let away = await page.locator('#bpmInput').screenshot();
+    for (let k = 0; k < 20; k++) { await sleep(250); const again = await page.locator('#bpmInput').screenshot(); if (again.equals(away)) break; away = again; }
+    await page.hover('#bpmInput'); await sleep(300);
+    const over = await page.locator('#bpmInput').screenshot();
+    assert.ok(away.equals(over), `${phone ? 'phone' : 'computer'}: arrows cover the BPM digits on hover`);
+    const fits = await page.evaluate(() => { const i = document.getElementById('bpmInput'), cs = getComputedStyle(i);
+      const c = document.createElement('canvas').getContext('2d'); c.font = `${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
+      return c.measureText('240').width + 4 <= i.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight); });
+    assert.ok(fits, '240 fits in the BPM box');
+    noErrors(page);
+    await ctx.close();
+  }
+});
+
 await test('the typing cursor shows in every skin (lyrics, chord and beat boxes, section titles)', async () => {
   const { ctx, page } = await device(browser, null, { phone: true });
   await open(page);

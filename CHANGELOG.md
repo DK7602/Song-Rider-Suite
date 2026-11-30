@@ -53,6 +53,11 @@
 - The sounds are served by the app itself and kept on the device after first use, so they load faster
   and work offline. The old General MIDI sounds remain as an automatic backup.
 
+### Song Rider Pro: the BPM box shows all three digits on a computer
+On a computer the browser's up/down arrows appeared inside the BPM box on hover and covered the last digit
+("140" read "14("). The arrows are hidden on the BPM and capo boxes (typing, the arrow keys and the mouse
+wheel still work) and the BPM box is a little wider on computers.
+
 ### Song Rider Pro export: choose what to include, and long lines fit a phone
 - **⬇️ Export asks what to include**: Chords, Beat lines (the syllable breaks between beats), Bar numbers
   (1, 2, 3… per section) and Syllable counts (coloured for the song's genre). The choice is remembered on

@@ -3016,10 +3016,15 @@ html.crp-integrated .crp-srp-shell>.workspace-mode-switch{
 
 <style id="v3313DesktopBpmFix">
 @media (min-width:701px){
-  html.crp-integrated #topControlsRow{grid-template-columns:38px 38px 76px 70px 48px minmax(72px,1fr)!important;}
-  html.crp-integrated #topControlsRow .tinyCombo{width:76px!important;min-width:76px!important;padding:0 5px!important;gap:4px!important;box-sizing:border-box!important;}
-  html.crp-integrated #topControlsRow #bpmInput{width:44px!important;min-width:44px!important;max-width:44px!important;padding:4px 3px!important;font-size:13px!important;box-sizing:border-box!important;}
+  html.crp-integrated #topControlsRow{grid-template-columns:38px 38px 84px 70px 48px minmax(72px,1fr)!important;}
+  html.crp-integrated #topControlsRow .tinyCombo{width:84px!important;min-width:84px!important;padding:0 5px!important;gap:4px!important;box-sizing:border-box!important;}
+  html.crp-integrated #topControlsRow #bpmInput{width:50px!important;min-width:50px!important;max-width:50px!important;padding:4px 3px!important;font-size:13px!important;box-sizing:border-box!important;}
 }
+/* Computers show up/down arrows inside number boxes on hover, which covered half of "140".
+   Typing, the arrow keys and the mouse wheel still change the value. */
+#bpmInput::-webkit-inner-spin-button,#bpmInput::-webkit-outer-spin-button,
+#capoInput::-webkit-inner-spin-button,#capoInput::-webkit-outer-spin-button{-webkit-appearance:none;appearance:none;margin:0;}
+#bpmInput,#capoInput{-moz-appearance:textfield;}
 </style>
 
 <style id="srp3320InlineFullTitle">
