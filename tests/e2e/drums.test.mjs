@@ -280,6 +280,50 @@ async function chordRiderPlayDrums(page) {
   assert.ok(!(await hits(page)).some(h => h.id !== 'note' && h.when > stoppedAt + 0.05), 'no drums after Stop');
 }
 
+// Feel: half time plays the pattern at half speed, double time at twice. Pattern: kick on 1, snare on 2
+// and 4. At 120 BPM a normal pattern bar is 2 s; half time 4 s (snare on song beats 3 and 7), double 1 s.
+// Chosen in the editor; heard in Chord Rider's Play and in Track Master (the drum region follows).
+async function drumFeel(page) {
+  await page.evaluate(() => {
+    const box = document.getElementById('bpmInput'); box.value = '120'; box.dispatchEvent(new Event('input', { bubbles: true })); box.dispatchEvent(new Event('change', { bubbles: true }));
+    document.getElementById('loopToggle').checked = true;
+    const snap = window.CRPCore.snapshot(); snap.rows = [['C', 'F', 'G', 'C', 'C', 'F', 'G', 'C'].map(value => ({ type: 'chord', value, durationBeats: 4 }))];
+    window.CRPCore.apply(snap); window.CRPParts.syncActiveChord();
+    const beat = window.CRPBeatMaker.getBeat(); beat.enabled = true; beat.bars = 1;
+    for (const id of Object.keys(beat.tracks)) beat.tracks[id] = beat.tracks[id].map(() => []);
+    beat.tracks.kick1[0] = [0]; beat.tracks.snare1[0] = [16, 48];
+    window.CRPBeatMaker.setBeat(beat, { persist: true });
+  });
+  const check = async (feel, barSec) => {
+    await tap(page, '#crpBeatBtn'); await page.waitForSelector('#crpBeatModal.open');
+    await page.selectOption('#crpFeel', feel);
+    await tap(page, '#crpBeatSave');
+    await page.waitForFunction(() => !document.getElementById('crpBeatModal').classList.contains('open'));
+    assert.equal(await page.evaluate(() => window.CRPBeatMaker.getBeat().feel), feel, 'the feel is saved with the beat');
+    await page.evaluate(() => { window.__hits.length = 0; });
+    await tap(page, '#playAllBtn');
+    await page.waitForFunction(() => window.CRPParts.getPlaybackTiming().ready);
+    await page.waitForTimeout(Math.max(4600, barSec * 2000 + 600));
+    await tap(page, '#playAllBtn'); await page.waitForTimeout(300);
+    const all = (await hits(page)).filter(h => h.id !== 'note').sort((a, b) => a.when - b.when);
+    const kicks = all.filter(h => h.id === 'kick-1').map(h => h.when), snares = all.filter(h => h.id === 'snare-1').map(h => h.when);
+    assert.ok(kicks.length >= 2, `${feel}: ${kicks.length} kicks`);
+    for (let i = 1; i < kicks.length; i++) assert.ok(Math.abs(kicks[i] - kicks[i - 1] - barSec) < 0.004, `${feel}: kicks ${(kicks[i] - kicks[i - 1]).toFixed(3)} s apart, expected ${barSec} s`);
+    const k0 = kicks[0], after = snares.filter(t => t > k0 - 1e-3 && t < k0 + barSec - 1e-3).map(t => +(t - k0).toFixed(3));
+    assert.deepEqual(after, [barSec / 4, barSec * 3 / 4].map(x => +x.toFixed(3)), `${feel}: snares after the kick`);
+  };
+  await check('half', 4);
+  await check('double', 1);
+  await check('normal', 2);
+  // Track Master: the first drum region is long enough to hold a half-time pattern bar (8 beats).
+  await page.evaluate(() => { const b = window.CRPBeatMaker.getBeat(); b.feel = 'half'; window.CRPBeatMaker.setBeat(b, { persist: true }); });
+  await page.waitForTimeout(200);
+  const region = await page.evaluate(() => window.CRPParts.capture().drumEvents);
+  assert.ok(region.length, 'a drum region');
+  assert.equal(region[0].pattern.feel, 'half', 'the drum region keeps the feel');
+  assert.ok(region[0].durationBeats >= 8, `region ${region[0].durationBeats} beats`);
+}
+
 browser = await chromium.launch({ args: ['--autoplay-policy=no-user-gesture-required'] });
 console.log(`Drum playback e2e tests against ${BASE}`);
 try {
@@ -292,6 +336,8 @@ try {
   await test('phone: drums switched on during playback join on the beat', () => withPage(PHONE, drumsSwitchedOnDuringPlaybackJoin));
   await test('desktop: Stop while the drum samples load leaves no drums playing', () => withPage(DESKTOP, stopWhileDrumsLoad, { drumDelayMs: 1500 }));
   await test('desktop: Chord Rider Play plays the drums on the beat and Stop stops them', () => withPage(DESKTOP, chordRiderPlayDrums, { path: '/' }));
+  await test('desktop: Feel plays the pattern at half time and double time (chosen in the drum editor)', () => withPage(DESKTOP, drumFeel, { path: '/' }));
+  await test('phone: Feel plays the pattern at half time and double time (chosen in the drum editor)', () => withPage(PHONE, drumFeel, { path: '/' }));
   await test('phone: Chord Rider Play plays the drums on the beat and Stop stops them', () => withPage(PHONE, chordRiderPlayDrums, { path: '/' }));
 } finally { await browser.close(); }
 console.log(`\n${passes} passed, ${failures} failed`);

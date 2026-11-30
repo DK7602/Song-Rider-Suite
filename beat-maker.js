@@ -30,6 +30,18 @@
     ['conga','Conga','assets/drums/conga.wav']
   ];
   const RES = {8:8,16:4,32:2,64:1}; // canonical grid = 64th notes, 64 per 4/4 bar
+  // Feel: the pattern plays at half speed (each bar of the pattern lasts two bars of the song, so the
+  // snare on 2 and 4 lands on 3), as written, or at double speed (two pattern bars in one song bar).
+  const FEELS = ['half','normal','double'];
+  function feelRate(p){ return p?.feel==='half' ? .5 : p?.feel==='double' ? 2 : 1; }
+  // The pattern steps (canonical 64ths) that sound during song step `songStep`, each with where it
+  // falls inside that step (0–1): half time plays every other song step, double time two per step.
+  function patternStepsIn(songStep,rate){
+    if(rate===1) return [[songStep,0]];
+    const a=songStep*rate,b=(songStep+1)*rate,out=[];
+    for(let p=Math.ceil(a-1e-9);p<b-1e-9;p++) out.push([p,p/rate-songStep]);
+    return out;
+  }
 
   let audioCtx = null;
   let buffers = new Map();
@@ -63,7 +75,7 @@
   function freshBeat(){
     const tracks = {};
     DRUMS.forEach(([id]) => tracks[id] = Array.from({length:16}, () => []));
-    return {version:VERSION, enabled:true, muted:false, solo:false, bars:1, resolution:16, gain:.50, tracks};
+    return {version:VERSION, enabled:true, muted:false, solo:false, bars:1, resolution:16, feel:'normal', gain:.50, tracks};
   }
   function normalizeBeat(src){
     const b = freshBeat();
@@ -73,6 +85,7 @@
     b.solo = src.solo === true;
     b.bars = clamp(+src.bars || 1, 1, 16);
     b.resolution = [8,16,32,64].includes(+src.resolution) ? +src.resolution : 16;
+    b.feel = FEELS.includes(src.feel) ? src.feel : 'normal';
     const sourceGain = Number.isFinite(+src.gain) ? +src.gain : .50;
     const sourceVersion = +src.version || 1;
     // v3: the UI still reads 0–100%, but the drum WAVs now run through a
@@ -178,6 +191,7 @@
           <h2>🥁 Beat Maker</h2>
           <label class="crp-beat-tool">Bars <select id="crpBarsSelect">${Array.from({length:16},(_,i)=>`<option>${i+1}</option>`).join('')}</select></label>
           <label class="crp-beat-tool">Grid <select id="crpResolution"><option value="8">1/8</option><option value="16">1/16</option><option value="32">1/32</option><option value="64">1/64</option></select></label>
+          <label class="crp-beat-tool" title="Half time plays the pattern at half speed (one pattern bar lasts two song bars); double time plays it twice as fast">Feel <select id="crpFeel"><option value="half">Half time</option><option value="normal">Normal</option><option value="double">Double time</option></select></label>
           <label class="crp-beat-tool crp-volume-tool">Volume <input id="crpBeatVolume" type="range" min="0" max="100" step="1" value="42"><span id="crpBeatVolumeValue">42%</span></label>
           <button id="crpBeatClose" type="button" aria-label="Close Beat Maker">✕</button>
         </div>
@@ -231,6 +245,7 @@
     $('crpBeatVolume').addEventListener('input', e=>setVolume(e.target.value));
     $('crpBarsSelect').addEventListener('change', e=>{ beat.bars=clamp(+e.target.value,1,16); currentBar=clamp(currentBar,0,beat.bars-1); renderEditor(); persistBeatIntoProject(); });
     $('crpResolution').addEventListener('change', e=>{ beat.resolution=+e.target.value; renderGrid(); persistBeatIntoProject(); });
+    $('crpFeel').addEventListener('change', e=>{ beat.feel=FEELS.includes(e.target.value)?e.target.value:'normal'; persistBeatIntoProject(); if(previewing){stopPreview();startPreview();} status(beat.feel==='half'?'Half time: each pattern bar lasts two song bars.':beat.feel==='double'?'Double time: the pattern plays twice as fast.':'Normal time.'); });
     $('crpPreview').addEventListener('click', ()=> previewing ? stopPreview() : startPreview());
     $('crpCopyBar').addEventListener('click', copyBar);
     $('crpPasteBar').addEventListener('click', pasteBar);
@@ -283,7 +298,7 @@
     }
   }
   function renderEditor(){
-    $('crpBarsSelect').value=String(beat.bars); $('crpResolution').value=String(beat.resolution); updateVolumeControls();
+    $('crpBarsSelect').value=String(beat.bars); $('crpResolution').value=String(beat.resolution); if($('crpFeel')) $('crpFeel').value=beat.feel||'normal'; updateVolumeControls();
     renderBarTabs(); renderGrid();
     $('crpBeatStatus').textContent=`${countHits()} hits • BPM ${getBpm()}`;
   }
@@ -611,10 +626,13 @@
     const songBeat=absStep/16;
     for(const ev of Array.isArray(mainArrangement)?mainArrangement:[]){
       const start=Math.max(0,Number(ev?.startBeat)||0),dur=Math.max(0,Number(ev?.durationBeats)||0),end=start+dur;if(songBeat<start-1e-6||songBeat>=end-1e-6)continue;
-      const pat=normalizeBeat(ev?.pattern),offset=Number(ev?.patternOffsetBeats)||0,patternSteps=Math.max(64,Math.max(1,pat.bars)*64),rawStep=Math.round((songBeat-start+offset)*16),localCanonical=((rawStep%patternSteps)+patternSteps)%patternSteps,bar=Math.floor(localCanonical/64),step=localCanonical%64;
-      const gain=pat.gain*DRUM_OUTPUT_SCALE*gainScale,regionId=ev?.id??null;let kick=false;
-      DRUMS.forEach(([id])=>{ if(pat.tracks[id][bar]?.includes(step)&&playBuffer(id,time,gain,mainQueued,regionId)&&KICKS.has(id)&&gain>0) kick=true; });
-      if(kick) reportKick(time,regionId);
+      const pat=normalizeBeat(ev?.pattern),offset=Number(ev?.patternOffsetBeats)||0,patternSteps=Math.max(64,Math.max(1,pat.bars)*64),rawStep=Math.round((songBeat-start+offset)*16);
+      const gain=pat.gain*DRUM_OUTPUT_SCALE*gainScale,regionId=ev?.id??null;
+      for(const [p,frac] of patternStepsIn(rawStep,feelRate(pat))){
+        const localCanonical=((p%patternSteps)+patternSteps)%patternSteps,bar=Math.floor(localCanonical/64),step=localCanonical%64,at=time+frac*stepSeconds();let kick=false;
+        DRUMS.forEach(([id])=>{ if(pat.tracks[id][bar]?.includes(step)&&playBuffer(id,at,gain,mainQueued,regionId)&&KICKS.has(id)&&gain>0) kick=true; });
+        if(kick) reportKick(at,regionId);
+      }
     }
   }
   function stepSeconds(){ return (60/getBpm())/16; } // one 64th = quarter/16
@@ -630,8 +648,11 @@
     previewTimer=setInterval(()=>{
       if(!audioCtx) return;
       while(previewNextTime < audioCtx.currentTime+LOOKAHEAD){
-        const bar=Math.floor(previewStep/64)%beat.bars; scheduleCanonicalStep(previewStep,previewNextTime,bar,1);
-        markPlayingStep(bar,previewStep%64); previewStep++; previewNextTime+=stepSeconds();
+        for(const [p,frac] of patternStepsIn(previewStep,feelRate(beat))){
+          const bar=Math.floor(p/64)%beat.bars; scheduleCanonicalStep(p,previewNextTime+frac*stepSeconds(),bar,1);
+          markPlayingStep(bar,p%64);
+        }
+        previewStep++; previewNextTime+=stepSeconds();
       }
     },25);
   }
@@ -645,7 +666,7 @@
         // silently so they come back on the beat when the preview stops.
         if(!previewing && mainNextTime>=audioCtx.currentTime-LATE_STEP){
           if(mainArrangement) scheduleArrangementStep(mainStep,mainNextTime,mainGainScale);
-          else {const bar=Math.floor(mainStep/64)%beat.bars; scheduleCanonicalStep(mainStep,mainNextTime,bar,mainGainScale,beat,mainQueued);}
+          else for(const [p,frac] of patternStepsIn(mainStep,feelRate(beat))){const bar=Math.floor(p/64)%beat.bars; scheduleCanonicalStep(p,mainNextTime+frac*stepSeconds(),bar,mainGainScale,beat,mainQueued);}
         }
         mainStep++; mainNextTime+=stepSeconds();
       }
@@ -687,7 +708,7 @@
   // A start time is only meaningful on Beat Maker's own clock.
   function startTimeOn(options){ return options?.context&&options.context===audioCtx ? options.startTime : null; }
   async function startPreview(){
-    try{await ensureDrums(); previewing=true; cancelQueuedMainHits(); previewStep=currentBar*64; previewNextTime=audioCtx.currentTime+.04; $('crpPreview').textContent='■ Stop Preview'; startPreviewScheduler();}
+    try{await ensureDrums(); previewing=true; cancelQueuedMainHits(); previewStep=Math.round(currentBar*64/feelRate(beat)); previewNextTime=audioCtx.currentTime+.04; $('crpPreview').textContent='■ Stop Preview'; startPreviewScheduler();}
     catch(e){console.error(e);status(`Drum error: ${e.message||e}`);}
   }
   function stopPreview(){ previewing=false; clearInterval(previewTimer); previewTimer=null; if($('crpPreview')) $('crpPreview').textContent='▶ Preview'; document.querySelectorAll('.crp-step.playing').forEach(x=>x.classList.remove('playing')); }

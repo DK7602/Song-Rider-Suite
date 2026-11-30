@@ -1469,6 +1469,10 @@
   }
   function vocalDurationBeats(p){return Math.max(0,...voxTrackEvents(p).map(e=>voxEventBounds(e).end));}
 
+  // Beat Maker's Feel: a half-time pattern plays at half speed (one pattern bar = two song bars), double time at twice.
+  function drumFeelRate(p){return p?.feel==='half'?.5:p?.feel==='double'?2:1;}
+  function drumPatternBeats(p){return Math.max(1,Number(p?.bars)||1)*4/drumFeelRate(p);}
+  function drumPatternStepsIn(songStep,rate){if(rate===1)return [[songStep,0]];const a=songStep*rate,b=(songStep+1)*rate,out=[];for(let q=Math.ceil(a-1e-9);q<b-1e-9;q++)out.push([q,q/rate-songStep]);return out;}
   function drumPatternHitCount(pattern){
     if(!pattern?.tracks)return 0;let n=0;for(const bars of Object.values(pattern.tracks||{}))for(const arr of Array.isArray(bars)?bars:[])n+=Array.isArray(arr)?arr.length:0;return n;
   }
@@ -1491,7 +1495,7 @@
     const primary=primaryDrumEvent(),source=primary?clone(primary.pattern):blankDrumPattern();
     try{
       const current=window.CRPBeatMaker?.getBeat?.();
-      const target=current?{...current,bars:source.bars,resolution:source.resolution,tracks:source.tracks}:source;
+      const target=current?{...current,bars:source.bars,resolution:source.resolution,feel:source.feel||'normal',tracks:source.tracks}:source;
       if(gainFromRegion&&primary&&Number.isFinite(Number(source.gain)))target.gain=Number(source.gain);
       if(current&&JSON.stringify(current)===JSON.stringify(target))return false;
       drumMasterSyncing=true;window.CRPBeatMaker.setBeat(target,{persist:false});return true;
@@ -1499,9 +1503,9 @@
   }
   function syncBeatMakerMaster(pattern){
     if(drumMasterSyncing||!pattern)return false;
-    drumArrangementInitialized=true;let primary=primaryDrumEvent();const pat=clone(pattern),bars=Math.max(1,Number(pat?.bars)||1);
-    if(!primary){const duration=Math.max(4,musicalVocalDurationBeats(),bars*4);primary=normalizeDrumEvent({id:uid(),startBeat:0,durationBeats:duration,patternOffsetBeats:0,pattern:pat});drumEvents=[primary];}
-    else{primary.pattern=pat;if(Math.abs(Number(primary.startBeat)||0)<.001)primary.patternOffsetBeats=0;primary.durationBeats=Math.max(Number(primary.durationBeats)||0,bars*4,.03);}
+    drumArrangementInitialized=true;let primary=primaryDrumEvent();const pat=clone(pattern),patBeats=drumPatternBeats(pat);
+    if(!primary){const duration=Math.max(4,musicalVocalDurationBeats(),patBeats);primary=normalizeDrumEvent({id:uid(),startBeat:0,durationBeats:duration,patternOffsetBeats:0,pattern:pat});drumEvents=[primary];}
+    else{primary.pattern=pat;if(Math.abs(Number(primary.startBeat)||0)<.001)primary.patternOffsetBeats=0;primary.durationBeats=Math.max(Number(primary.durationBeats)||0,patBeats,.03);}
     // Beat Maker/CRP volume is the global Drums track volume. Preserve each
     // region's own pattern, but keep its gain connected to that master slider.
     const masterGain=Math.max(0,Math.min(1,Number(pat.gain)||0));for(const ev of drumEvents){if(ev?.pattern)ev.pattern.gain=masterGain;}
@@ -1530,12 +1534,12 @@
     const beat=bm.getBeat(),beatHits=drumPatternHitCount(beat)>0;
     if(!drumEvents.length){
       drumArrangementInitialized=true;
-      if(beatHits)drumEvents=[normalizeDrumEvent({id:'beat-maker-drums',startBeat:0,durationBeats:Math.max(4,musicalVocalDurationBeats(),(Number(beat.bars)||1)*4),patternOffsetBeats:0,pattern:beat})];
+      if(beatHits)drumEvents=[normalizeDrumEvent({id:'beat-maker-drums',startBeat:0,durationBeats:Math.max(4,musicalVocalDurationBeats(),drumPatternBeats(beat)),patternOffsetBeats:0,pattern:beat})];
       return;
     }
     // Every region is empty but the copy has hits: those are the song's only drums.
     if(beatHits&&drumEvents.every(e=>drumPatternHitCount(e.pattern)<=0)){
-      const primary=primaryDrumEvent();primary.pattern=clone(beat);primary.durationBeats=Math.max(Number(primary.durationBeats)||0,(Number(beat.bars)||1)*4);
+      const primary=primaryDrumEvent();primary.pattern=clone(beat);primary.durationBeats=Math.max(Number(primary.durationBeats)||0,drumPatternBeats(beat));
       return;
     }
     syncDrumMasterToBeatMaker({gainFromRegion:!project?.beatMaker});
@@ -1551,7 +1555,7 @@
     if(!window.CRPBeatMaker?.getBeat)return;
     drumArrangementInitialized=true;
     const beat=window.CRPBeatMaker.getBeat();if(!beat||beat.enabled===false||drumPatternHitCount(beat)<=0)return;
-    const duration=Math.max(4,musicalVocalDurationBeats(),(Number(beat.bars)||1)*4);
+    const duration=Math.max(4,musicalVocalDurationBeats(),drumPatternBeats(beat));
     drumEvents=[normalizeDrumEvent({id:uid(),startBeat:0,durationBeats:duration,pattern:beat})];
   }
   // Where the playing transport ends, or repeats: the longest part, vocal clip or
@@ -2658,7 +2662,7 @@
     if(!OfflineCtx)throw new Error('Audio export is not supported in this browser.');
     ensureLegacyDrumEvent();
     const beat=withDrums?window.CRPBeatMaker?.getBeat?.()||null:null,beatSec=60/songBpm(),start=effectiveSongStartBeat();
-    const drumEnd=!beat?0:drumEvents.length?Math.max(...drumEvents.map(e=>(Number(e.startBeat)||0)+(Number(e.durationBeats)||0))):Math.max(1,Number(beat.bars)||1)*4;
+    const drumEnd=!beat?0:drumEvents.length?Math.max(...drumEvents.map(e=>(Number(e.startBeat)||0)+(Number(e.durationBeats)||0))):drumPatternBeats(beat);
     const natural=Math.max(0,drumEnd,...selected.map(p=>p.type==='vocal'?vocalDurationBeats(p):partDurationBeats(p)));
     const end=effectiveSongEndBeats(natural),customEnd=Number.isFinite(Number(songEndBeat))&&Number(songEndBeat)>start+.03;
     const songSec=Math.max(.05,(end-start)*beatSec),tailSec=customEnd?.08:1.8,sampleRate=AUDIO_EXPORT_SAMPLE_RATE;
@@ -2727,11 +2731,11 @@
     };
     for(let abs=Math.ceil(win.fromBeat*16-1e-6);abs<win.toBeat*16-1e-6;abs++){
       const songBeat=abs/16,at=win.startTime+(songBeat-win.fromBeat)*win.beatSec;
-      if(!drumEvents.length){const bars=Math.max(1,Number(beat.bars)||1);hit(beat,Math.floor(abs/64)%bars,abs%64,at);continue;}
+      if(!drumEvents.length){const bars=Math.max(1,Number(beat.bars)||1);for(const [q,frac] of drumPatternStepsIn(abs,drumFeelRate(beat)))hit(beat,Math.floor(q/64)%bars,q%64,at+frac*win.beatSec/16);continue;}
       for(const ev of drumEvents){
         const evStart=Math.max(0,Number(ev.startBeat)||0),evDur=Math.max(0,Number(ev.durationBeats)||0);if(songBeat<evStart-1e-6||songBeat>=evStart+evDur-1e-6)continue;
-        const pat=ev.pattern||beat,patternSteps=Math.max(64,Math.max(1,Number(pat.bars)||1)*64),rawStep=Math.round((songBeat-evStart+(Number(ev.patternOffsetBeats)||0))*16),local=((rawStep%patternSteps)+patternSteps)%patternSteps;
-        hit(pat,Math.floor(local/64),local%64,at,ev);
+        const pat=ev.pattern||beat,patternSteps=Math.max(64,Math.max(1,Number(pat.bars)||1)*64),rawStep=Math.round((songBeat-evStart+(Number(ev.patternOffsetBeats)||0))*16);
+        for(const [q,frac] of drumPatternStepsIn(rawStep,drumFeelRate(pat))){const local=((q%patternSteps)+patternSteps)%patternSteps;hit(pat,Math.floor(local/64),local%64,at+frac*win.beatSec/16,ev);}
       }
     }
   }

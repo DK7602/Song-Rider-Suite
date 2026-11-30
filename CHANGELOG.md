@@ -53,6 +53,13 @@
 - The sounds are served by the app itself and kept on the device after first use, so they load faster
   and work offline. The old General MIDI sounds remain as an automatic backup.
 
+### Beat Maker: half time and double time
+A **Feel** choice in the drum editor (next to Grid): **Half time** plays the pattern at half speed (one
+pattern bar lasts two song bars; a snare on 2 and 4 lands on 3), **Normal**, or **Double time** (twice as
+fast). The song's BPM does not change. Saved with the beat and with each Track Master drum region (a new
+region is long enough for a half-time bar), and heard in Chord Rider, Baby DAW, Track Master, Preview and
+the WAV export.
+
 ### Song Rider Pro: the BPM box shows all three digits on a computer
 On a computer the browser's up/down arrows appeared inside the BPM box on hover and covered the last digit
 ("140" read "14("). The arrows are hidden on the BPM and capo boxes (typing, the arrow keys and the mouse
