@@ -115,6 +115,9 @@
   let playbackScope=null; // null = normal enabled-part playback; otherwise a scoped Lead/Vocal preview
   let playbackClockStartAudioTime=0, playbackClockStartBeat=0, playbackClockBpm=92, playbackTotalBeats=0, playbackLoopStartBeat=0;
   let songStartBeat=0, songEndBeat=null, songEndUiTimer=null;
+  // Track Master loop: markers on the timeline and an on/off switch (🔁, or L on a keyboard). While on, the
+  // song plays and repeats between the markers (Repeat on or off). Saved with the song; export ignores it.
+  let voxLoop={on:false,start:null,end:null};
   let drumEvents=[];
   let drumArrangementInitialized=false;
   let songFxSettings=normalizeSongFxSettings(null),drumsFxSettings=normalizeDrumsFx(null);
@@ -294,6 +297,7 @@
     // normal (unscoped) transport so a live instrument/sound edit cannot turn an
     // already-looping song into an end-of-song stop.
     if(playbackScope)return false;
+    if(loopActive())return true;
     if(!!core.loop)return true;
     const a=active(),leadRepeat=$('leadRepeat');
     return a?.type==='lead'&&!!leadRepeat?.checked;
@@ -1199,7 +1203,7 @@
     const on=noHeadphonesMode();
     if($('vocalNoHeadphones'))$('vocalNoHeadphones').checked=on;
     const b=$('voxHeadphonesBtn');
-    if(b){b.textContent=on?'🔊':'🎧';b.setAttribute('aria-pressed',on?'true':'false');b.classList.toggle('on',on);
+    if(b){b.innerHTML=on?'🔊<span class="vox-hp-text"> No headphones</span>':'🎧<span class="vox-hp-text"> Headphones</span>';b.setAttribute('aria-pressed',on?'true':'false');b.classList.toggle('on',on);
       b.title=on?'No-headphones mode: echo cancellation removes the backing from the mic. Tap to record with headphones.':'Recording with headphones. Tap for No-headphones mode (echo cancellation removes the backing from the mic).';}
   }
   async function setNoHeadphonesMode(on){
@@ -1467,7 +1471,7 @@
     const r=bleedScore(t8,b8,BLEED_RATE);
     if(r.score<BLEED_SCORE)return;
     take.backingInMic=true;markPartsDirty();core.scheduleAutoSave();
-    const msg=`${take.name}: the backing got into the mic (no headphones?). It plays along with your voice and blurs the music, and Auto-Tune bends it. Re-record with headphones, or turn on No-headphones mode (🎧 in Track Master, or under 🎙 Mic).`;
+    const msg=`${take.name}: the backing got into the mic (no headphones?). It plays along with your voice and blurs the music, and Auto-Tune bends it. Re-record with headphones, or turn on No-headphones mode (🎧 Headphones in Track Master's toolbar, or under 🎙 Mic).`;
     core.status(msg);if(voxBoxOpen)voxStatus(msg);if($('vocalSpeechStatus'))$('vocalSpeechStatus').textContent=msg;
     try{await renderVocalTakes(p);}catch{}
   }
@@ -1723,6 +1727,12 @@
     ensureLegacyDrumEvent();const drumEnd=drumEvents.length?Math.max(...drumEvents.map(e=>(Number(e.startBeat)||0)+(Number(e.durationBeats)||0))):0;return Math.max(musicalVocalDurationBeats(),drumEnd,0);
   }
   function effectiveSongStartBeat(){return Math.max(0,Number(songStartBeat)||0);}
+  function normalizeVoxLoop(l){const a=Number(l?.start),b=Number(l?.end),ok=Number.isFinite(a)&&Number.isFinite(b)&&b>a+.05&&a>=0;return {on:!!l?.on&&ok,start:ok?a:null,end:ok?b:null};}
+  function loopRegionValid(){return Number.isFinite(voxLoop.start)&&Number.isFinite(voxLoop.end)&&voxLoop.end>voxLoop.start+.05;}
+  function loopActive(){return !playbackScope&&!!voxLoop.on&&loopRegionValid();}
+  // Where the playing transport starts / ends and repeats: the loop while it is on, else the song range.
+  function playRangeStart(){return loopActive()?voxLoop.start:effectiveSongStartBeat();}
+  function playRangeEnd(){return loopActive()?voxLoop.end:playbackEndBeats();}
   function effectiveSongEndBeats(natural=naturalSongDurationBeats()){
     const start=effectiveSongStartBeat(),custom=Number(songEndBeat);if(Number.isFinite(custom)&&custom>start+.03)return custom;const n=Math.max(0,Number(natural)||0);return Math.max(start+.05,n||start+.05);
   }
@@ -1731,7 +1741,7 @@
     if(!(playing||starting)||!audioCtx||!playbackClockStartAudioTime||!playbackTotalBeats)return null;
     const bpm=clampBpm(+playbackClockBpm||core.bpm),beatSec=60/bpm,start=Math.max(0,Number(playbackLoopStartBeat)||0),end=Math.max(start+.05,Number(playbackTotalBeats)||start+.05),period=end-start;
     let beat=(playbackClockStartBeat||start)+Math.max(0,audioCtx.currentTime-playbackClockStartAudioTime)/beatSec;
-    const loopSong=!playbackScope&&!!core.loop;
+    const loopSong=!playbackScope&&(!!core.loop||loopActive());
     if(period>0&&loopSong)beat=start+((((beat-start)%period)+period)%period);
     else beat=Math.max(start,Math.min(end-.001,beat));
     return beat;
@@ -1886,7 +1896,8 @@
       if(playing||starting){
         // Drums repeat where the transport repeats (what is playing), not at the
         // end of every part including disabled ones.
-        const drumGain=(drumsAudibleInMix()?currentDrumScopeGain():0)*MIX_HEADROOM,drumRange={rangeStart:effectiveSongStartBeat(),rangeEnd:playbackEndBeats(),canLoop:!playbackScope};
+        const drumGain=(drumsAudibleInMix()?currentDrumScopeGain():0)*MIX_HEADROOM,drumRange={rangeStart:playRangeStart(),rangeEnd:playRangeEnd(),canLoop:!playbackScope,forceLoop:loopActive()};
+        playbackLoopStartBeat=drumRange.rangeStart;
         window.CRPBeatMaker?.setMainGainScale?.(drumGain);
         window.CRPBeatMaker?.updateArrangement?.(drumEvents,drumRange);
         // Vocal clips are queued ahead like notes; an edit to them during
@@ -2636,20 +2647,20 @@
       // Keep every playback source on the same musical downbeat: the drums start
       // first (Beat Maker) and the rest of the song starts on their downbeat.
       const leadIn=options?.liveRestart?.035:.16;
-      const computePlaybackTotal=playbackEndBeats;
+      const computePlaybackTotal=playRangeEnd;
       let total=computePlaybackTotal();
       playbackTotalBeats=total;
       // Scoped Lead/Vocal preview buttons always begin at beat 1. The normal
       // Chord transport still honors "play line in view". If the visible line
       // begins past a custom song end, restart from beat 1 instead of silently ending.
-      const rangeStart=effectiveSongStartBeat();playbackLoopStartBeat=rangeStart;
+      const rangeStart=playRangeStart();playbackLoopStartBeat=rangeStart;
       let cursorBeat=Number.isFinite(Number(options?.fromBeat))?Math.max(rangeStart,Number(options.fromBeat)):((!playbackScope&&active()?.type==='chord'&&active()?.enabled&&activePartId===loadedChordPartId)?Math.max(rangeStart,Math.min(core.startBeat(),Math.max(rangeStart,total-0.001))):rangeStart);
       if(cursorBeat>=total-.001)cursorBeat=rangeStart;
       const initialBeat=cursorBeat;
       let drumStartTime=null;
       if(scopedDrums){
         const drumGain=Math.max(0,Math.min(1,Number(playbackScope?.drumGain??1)))*(drumsAudibleInMix()?1:0)*MIX_HEADROOM;
-        ensureLegacyDrumEvent();if(drumEvents.length)drumStartTime=await window.CRPBeatMaker?.startArrangementNow?.(drumEvents,leadIn,initialBeat,drumGain,{rangeStart,rangeEnd:total,canLoop:!playbackScope});else drumStartTime=await window.CRPBeatMaker?.startMainNow?.(leadIn,initialBeat,drumGain);
+        ensureLegacyDrumEvent();if(drumEvents.length)drumStartTime=await window.CRPBeatMaker?.startArrangementNow?.(drumEvents,leadIn,initialBeat,drumGain,{rangeStart,rangeEnd:total,canLoop:!playbackScope,forceLoop:loopActive()});else drumStartTime=await window.CRPBeatMaker?.startMainNow?.(leadIn,initialBeat,drumGain);
       }else{
         window.CRPBeatMaker?.stopMainNow?.();
       }
@@ -2937,7 +2948,7 @@
 
   function partsPayloadForSave(){
     const safe=parts.map(p=>{const q=clone(p);if(q.type==='vocal')q.recordings=(q.recordings||[]).map(({blob,...r})=>r);return q;});
-    return {version:6,activePartId,loadedChordPartId,songStartBeat:effectiveSongStartBeat(),songEndBeat:Number.isFinite(Number(songEndBeat))&&Number(songEndBeat)>0?Number(songEndBeat):null,drumEvents:clone(drumEvents),items:safe,songFx:clone(songFxSettings),drumsFx:clone(drumsFxSettings)};
+    return {version:6,activePartId,loadedChordPartId,loop:normalizeVoxLoop(voxLoop),songStartBeat:effectiveSongStartBeat(),songEndBeat:Number.isFinite(Number(songEndBeat))&&Number(songEndBeat)>0?Number(songEndBeat):null,drumEvents:clone(drumEvents),items:safe,songFx:clone(songFxSettings),drumsFx:clone(drumsFxSettings)};
   }
   function refreshPartsFingerprintBaseline(){partsFingerprint=JSON.stringify(partsPayloadForSave());}
   function capture(){syncLoadedChord();ensureLegacyDrumEvent();drumArrangementInitialized=true;for(const p of parts)if(p?.type==='lead')syncLeadBarsToSong(p);const payload=partsPayloadForSave(),fingerprint=JSON.stringify(payload);if(fingerprint!==partsFingerprint){partsUpdatedAt=Math.max(Number(partsUpdatedAt)||0,Date.now());partsFingerprint=fingerprint;}return {...payload,updatedAt:partsUpdatedAt};}
@@ -2951,6 +2962,7 @@
     resetProjectSession();
     const saved=project?.parts;
     partsUpdatedAt=Number(saved?.updatedAt||project?.updatedAt||0)||0;
+    voxLoop=normalizeVoxLoop(saved?.loop);
     songStartBeat=Math.max(0,Number(saved?.songStartBeat)||0);songEndBeat=Number.isFinite(Number(saved?.songEndBeat))&&Number(saved.songEndBeat)>songStartBeat?Number(saved.songEndBeat):null;drumArrangementInitialized=Array.isArray(saved?.drumEvents);drumEvents=drumArrangementInitialized?saved.drumEvents.map(normalizeDrumEvent).filter(Boolean):[];
     songFxSettings=normalizeSongFxSettings(saved?.songFx);drumsFxSettings=normalizeDrumsFx(saved?.drumsFx);applySongFxLive();
     if(saved?.items?.length){parts=saved.items.map(normalizePart).filter(Boolean);activePartId=parts.some(p=>p.id===saved.activePartId)?saved.activePartId:(parts.find(p=>p.type==='chord')||parts[0]).id;}
@@ -2974,7 +2986,7 @@
     if(activePartId!==c.id)selectPart(activePartId);else{setEditorMode('chord');renderParts();}
     refreshPartsFingerprintBaseline();renderSongEndEditor();scheduleRecoverCheck({banner:true});
   }
-  function newProject(){resetProjectSession();partsUpdatedAt=0;partsFingerprint='';songStartBeat=0;songEndBeat=null;drumEvents=[];drumArrangementInitialized=true;songFxSettings=normalizeSongFxSettings(null);drumsFxSettings=normalizeDrumsFx(null);applySongFxLive();const p=chordPart('Chords 1',core.snapshot());parts=[p];activePartId=p.id;loadedChordPartId=p.id;setEditorMode('chord');renderParts();renderSongEndEditor();scheduleRecoverCheck({banner:true});}
+  function newProject(){resetProjectSession();partsUpdatedAt=0;partsFingerprint='';songStartBeat=0;songEndBeat=null;voxLoop=normalizeVoxLoop(null);drumEvents=[];drumArrangementInitialized=true;songFxSettings=normalizeSongFxSettings(null);drumsFxSettings=normalizeDrumsFx(null);applySongFxLive();const p=chordPart('Chords 1',core.snapshot());parts=[p];activePartId=p.id;loadedChordPartId=p.id;setEditorMode('chord');renderParts();renderSongEndEditor();scheduleRecoverCheck({banner:true});}
 
   function openLyricsOverlay(){
     const overlay=$('srpLyricsOverlay'),frame=$('srpLyricsFrame');if(!overlay||!frame)return;
@@ -3250,7 +3262,7 @@
   function updateVoxEventReadout(el,event){if(!el||!event)return;const b=voxEventBounds(event),time=el.querySelector('.vox-event-time');if(time)time.textContent=`${b.start.toFixed(2)}–${b.end.toFixed(2)}b`;}
 
   function voxSnapshot(){
-    return {parts:clone(parts),beat:window.CRPBeatMaker?.getBeat?.()||null,drumEvents:clone(drumEvents),drumArrangementInitialized,songFx:clone(songFxSettings),drumsFx:clone(drumsFxSettings),songStartBeat,effectiveSongEndBeat:songEndBeat,activePartId,loadedChordPartId,voxTargetPartId,voxPlayheadBeat,voxInstrumentTrackFocus:voxInstrumentTrackFocus?clone(voxInstrumentTrackFocus):null,voxToolMode,voxRangeMode,voxRangeSelection:voxRangeSelection?clone(voxRangeSelection):null,bpm:songBpm()};
+    return {parts:clone(parts),beat:window.CRPBeatMaker?.getBeat?.()||null,drumEvents:clone(drumEvents),drumArrangementInitialized,songFx:clone(songFxSettings),drumsFx:clone(drumsFxSettings),songStartBeat,effectiveSongEndBeat:songEndBeat,loop:clone(voxLoop),activePartId,loadedChordPartId,voxTargetPartId,voxPlayheadBeat,voxInstrumentTrackFocus:voxInstrumentTrackFocus?clone(voxInstrumentTrackFocus):null,voxToolMode,voxRangeMode,voxRangeSelection:voxRangeSelection?clone(voxRangeSelection):null,bpm:songBpm()};
   }
   function updateVoxHistoryButtons(){if($('voxUndoBtn'))$('voxUndoBtn').disabled=!voxUndoStack.length;if($('voxRedoBtn'))$('voxRedoBtn').disabled=!voxRedoStack.length;}
   // An edit pushes the state from before it; pass a snapshot taken earlier when
@@ -3262,7 +3274,7 @@
     loadedChordPartId=parts.some(p=>p.type==='chord'&&String(p.id)===String(snap.loadedChordPartId))?snap.loadedChordPartId:(parts.find(p=>p.type==='chord')?.id||null);
     // The snapshot's regions are the drums; Beat Maker gets their pattern below
     // (persistVoxEdits) and the snapshot's mix here, without writing any region.
-    if(snap.beat)window.CRPBeatMaker?.setBeat?.(snap.beat,{persist:false});drumEvents=Array.isArray(snap.drumEvents)?snap.drumEvents.map(normalizeDrumEvent).filter(Boolean):drumEvents;drumArrangementInitialized=snap.drumArrangementInitialized!==false;songStartBeat=Math.max(0,Number(snap.songStartBeat)||0);songEndBeat=Number.isFinite(Number(snap.effectiveSongEndBeat))?Number(snap.effectiveSongEndBeat):songEndBeat;
+    if(snap.beat)window.CRPBeatMaker?.setBeat?.(snap.beat,{persist:false});drumEvents=Array.isArray(snap.drumEvents)?snap.drumEvents.map(normalizeDrumEvent).filter(Boolean):drumEvents;drumArrangementInitialized=snap.drumArrangementInitialized!==false;songStartBeat=Math.max(0,Number(snap.songStartBeat)||0);songEndBeat=Number.isFinite(Number(snap.effectiveSongEndBeat))?Number(snap.effectiveSongEndBeat):songEndBeat;if(snap.loop)voxLoop=normalizeVoxLoop(snap.loop);
     voxTargetPartId=parts.some(p=>p.type==='vocal'&&String(p.id)===String(snap.voxTargetPartId))?snap.voxTargetPartId:(allVocalParts()[0]?.id||null);voxPlayheadBeat=Math.max(0,Number(snap.voxPlayheadBeat)||0);voxSelections=[];voxSelected=null;voxInstrumentSelections=[];voxInstrumentSelection=null;voxInstrumentTrackFocus=snap.voxInstrumentTrackFocus?clone(snap.voxInstrumentTrackFocus):null;voxToolMode=snap.voxToolMode||voxToolMode;voxRangeMode=!!snap.voxRangeMode;voxRangeSelection=snap.voxRangeSelection?clone(snap.voxRangeSelection):null;
     const c=parts.find(p=>p.type==='chord'&&String(p.id)===String(loadedChordPartId));if(c)core.apply(c.data);
     if(Number.isFinite(Number(snap.bpm))&&Math.round(Number(snap.bpm))!==Math.round(songBpm()))setProjectBpm(Number(snap.bpm));
@@ -3996,7 +4008,69 @@
     window.addEventListener('pointermove',move,{capture:true,passive:false});window.addEventListener('pointerup',up,{capture:true,passive:false});window.addEventListener('pointercancel',cancel,{capture:true,passive:true});
   }
 
+  function renderVoxLoop(){
+    const band=$('voxLoopBand'),btn=$('voxLoopBtn'),ppb=voxPpb(),ok=loopRegionValid();
+    if(btn){btn.classList.toggle('is-active',!!voxLoop.on);btn.setAttribute('aria-pressed',voxLoop.on?'true':'false');btn.title=voxLoop.on?'Loop on: playing between the loop markers (L). Tap to turn off.':'Loop: repeat a section (L). Uses the selected range, or 4 bars from the playhead.';}
+    if(!band)return;band.hidden=!ok;if(!ok)return;
+    band.style.left=`${voxLoop.start*ppb}px`;band.style.width=`${Math.max(4,(voxLoop.end-voxLoop.start)*ppb)}px`;band.classList.toggle('off',!voxLoop.on);
+    const lab=band.querySelector('.vox-loop-label');if(lab)lab.textContent=`LOOP ${loopSpanText()}`;
+  }
+  // While playing, the transport, the drums and the playhead follow loop changes at once.
+  function applyLoopLive(){if(playing||starting){playbackLoopStartBeat=playRangeStart();liveEditRefresh();}}
+  function setVoxLoop(next,{checkpoint=true,message=null}={}){
+    if(checkpoint)voxCheckpoint();
+    voxLoop=normalizeVoxLoop({...voxLoop,...next});
+    markPartsDirty();core.scheduleAutoSave();applyLoopLive();renderVoxLoop();
+    if(message)voxStatus(message);
+  }
+  // "bars 1–4" when the loop is on bar lines (the last bar that plays), else bar.beat positions ("2.3 – 4.1").
+  function loopSpanText(){
+    const a=voxLoop.start,b=voxLoop.end,onBars=Math.abs(a/4-Math.round(a/4))<1e-6&&Math.abs(b/4-Math.round(b/4))<1e-6;
+    if(onBars){const first=Math.round(a/4)+1,last=Math.round(b/4);return first===last?`bar ${first}`:`bars ${first}–${last}`;}
+    const pos=x=>`${Math.floor(x/4)+1}.${(Math.round((x%4+1)*100)/100).toString()}`;return `${pos(a)} – ${pos(b)}`;
+  }
+  function loopStatusText(){return `Loop ${voxLoop.on?'on':'off'}: ${loopSpanText()}.`;}
+  function toggleVoxLoop(force){
+    const on=force===undefined?!voxLoop.on:!!force,next={on};
+    if(on){
+      const sel=voxRangeSelection,a=Number(sel?.startBeat),b=Number(sel?.endBeat);
+      if(sel&&!sel.awaitingEnd&&Number.isFinite(a)&&Number.isFinite(b)&&b>a+.05){next.start=a;next.end=b;}
+      else if(!loopRegionValid()){const bar=Math.floor(Math.max(0,Number(voxPlayheadBeat)||0)/4)*4;next.start=bar;next.end=bar+16;}
+    }
+    setVoxLoop(next);
+    voxStatus(on?`${loopStatusText()} Drag the ⟦ ⟧ markers to change it.`:'Loop off: the song plays from START to FINISH.');
+  }
+  function wireVoxLoopDrag(){
+    const band=$('voxLoopBand');if(!band||band.dataset.wired)return;band.dataset.wired='1';
+    band.addEventListener('pointerdown',e=>{
+      if(e.button!==undefined&&e.button!==0)return;e.preventDefault();e.stopPropagation();
+      const sc=$('voxTimelineScroller');if(!sc||!loopRegionValid())return;
+      const kind=e.target.closest('.vox-loop-handle')?.dataset.loopEdge||'move';
+      disableVoxAutoScroll();voxCheckpoint();try{band.setPointerCapture(e.pointerId);}catch{}
+      const beatAt=clientX=>{const r=sc.getBoundingClientRect();return Math.max(0,(clientX-r.left+sc.scrollLeft-voxLabelWidth())/voxPpb());};
+      const snap=v=>{const step=voxSnapEnabled()?voxBeatStep():.03;return voxSnapEnabled()?Math.max(0,Math.round(v/step)*step):Math.max(0,Math.round(v*1000)/1000);};
+      const step=()=>voxSnapEnabled()?voxBeatStep():.03,startBeat=beatAt(e.clientX),orig={start:voxLoop.start,end:voxLoop.end};
+      let moved=false,lastX=e.clientX,raf=0;
+      const apply=clientX=>{
+        const b=beatAt(clientX);
+        if(kind==='start')voxLoop.start=Math.max(0,Math.min(voxLoop.end-step(),snap(b)));
+        else if(kind==='end'){voxLoop.end=Math.max(voxLoop.start+step(),snap(b));ensureVoxTimelineVisualBeats(voxLoop.end+8);}
+        else{const len=orig.end-orig.start,st=Math.max(0,snap(orig.start+(b-startBeat)));voxLoop.start=st;voxLoop.end=st+len;ensureVoxTimelineVisualBeats(voxLoop.end+8);}
+        renderVoxLoop();voxStatus(loopStatusText());
+      };
+      const auto=()=>{raf=0;const r=sc.getBoundingClientRect(),edge=44;let d=0;if(lastX>r.right-edge)d=Math.min(18,(lastX-(r.right-edge))*.45);else if(lastX<r.left+edge)d=-Math.min(18,((r.left+edge)-lastX)*.45);if(d){sc.scrollLeft=Math.max(0,sc.scrollLeft+d);apply(lastX);raf=requestAnimationFrame(auto);}};
+      const move=ev=>{if(ev.pointerId!==e.pointerId)return;ev.preventDefault();if(!moved&&Math.abs(ev.clientX-e.clientX)<3)return;moved=true;lastX=ev.clientX;apply(ev.clientX);if(!raf)raf=requestAnimationFrame(auto);};
+      const up=ev=>{
+        if(ev.pointerId!==e.pointerId)return;try{band.releasePointerCapture(ev.pointerId);}catch{}
+        window.removeEventListener('pointermove',move,true);window.removeEventListener('pointerup',up,true);window.removeEventListener('pointercancel',up,true);if(raf)cancelAnimationFrame(raf);
+        if(!moved){voxUndoStack.pop();updateVoxHistoryButtons();if(kind==='move'){voxSeekTo(quantizeVoxBeat(beatAt(ev.clientX)),{manual:true});renderVoxInspector();renderVoxHarmonyGuide();}return;}
+        voxLoop=normalizeVoxLoop(voxLoop);markPartsDirty();core.scheduleAutoSave();applyLoopLive();renderVoxLoop();voxStatus(loopStatusText());
+      };
+      window.addEventListener('pointermove',move,true);window.addEventListener('pointerup',up,true);window.addEventListener('pointercancel',up,true);
+    });
+  }
   function renderVoxSongLocators(){
+    renderVoxLoop();
     const ppb=voxPpb(),range=songRangeForTimeline(),startEl=$('voxSongStartLocator'),endEl=$('voxSongEndLocator'),fill=$('voxSongRangeFill');/* Locators now live inside the sticky ruler layer, whose x=0 is timeline beat 0 (after the title rail). */if(startEl)startEl.style.left=`${range.start*ppb}px`;if(endEl)endEl.style.left=`${range.end*ppb}px`;if(fill){fill.style.left=`${range.start*ppb}px`;fill.style.width=`${Math.max(2,(range.end-range.start)*ppb)}px`;}
   }
   function ensureVoxTimelineVisualBeats(beats){
@@ -4504,11 +4578,14 @@
         if(k==='delete'||k==='backspace')run(deleteSelectedVox);
         else if(e.code==='Space'||k===' ')run(()=>(playing||starting||(recording&&!recordingPaused))?voxTransportPause():voxTransportPlay());
         else if(k==='home')run(()=>$('voxToStartBtn')?.click());
+        else if(k==='l')run(()=>toggleVoxLoop());
       });
     }
     if($('voxPauseTransportBtn'))$('voxPauseTransportBtn').onclick=voxTransportPause;
     if($('voxRecordTransportBtn'))$('voxRecordTransportBtn').onclick=voxTransportRecord;
     if($('voxHeadphonesBtn'))$('voxHeadphonesBtn').onclick=()=>{if(!recording)setNoHeadphonesMode(!noHeadphonesMode());};
+    if($('voxLoopBtn'))$('voxLoopBtn').onclick=()=>toggleVoxLoop();
+    wireVoxLoopDrag();
     if($('voxAutoScrollBtn'))$('voxAutoScrollBtn').onclick=()=>setVoxAutoScroll(!voxAutoScroll);
     if($('voxLyricsTransportBtn'))$('voxLyricsTransportBtn').onclick=openLyricsOverlay;
     wireVoxTransportDrag();wireVoxPlayheadDrag();wireVoxSongLocatorDrag('voxSongStartLocator','start');wireVoxSongLocatorDrag('voxSongEndLocator','end');

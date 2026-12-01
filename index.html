@@ -24,7 +24,7 @@
   <link rel="apple-touch-icon" href="assets/brand/apple-touch-icon-180.png?v=3.4.1" />
   <link rel="manifest" href="manifest.webmanifest?v=3.4.1" />
   <script>(()=>{try{const s=localStorage.getItem('srs-skin-v1')||'black-label-plain',b=(s==='sapphire-paisley'?'black-label':(s==='sapphire-paisley-light'?'black-label-light':((s==='rider-blood'||s==='rider-og')?'rider-original':(s==='black-label-plain'?'black-label':(((s==='rider-blood-light'||s==='rider-blood-light-og')||s==='rider-light-og')?'rider-light':s)))));document.documentElement.dataset.skin=b;document.documentElement.dataset.skinChoice=s;if(s==='rider-blood'||s==='rider-blood-light'||s==='rider-blood-light-og')document.documentElement.dataset.skinVariant='blood'}catch{document.documentElement.dataset.skin='black-label';document.documentElement.dataset.skinChoice='black-label-plain'}})()</script>
-  <link rel="stylesheet" href="styles.css?v=3.4.6" />
+  <link rel="stylesheet" href="styles.css?v=3.4.7" />
   <link rel="stylesheet" href="scale-rider.css?v=1.4.2" />
   <link rel="stylesheet" href="suite-header.css?v=3.4.0" />
 <link rel="stylesheet" href="branding-shell.css?v=3.4.0">
@@ -467,6 +467,7 @@
           <button id="voxUndoBtn" type="button" disabled title="Undo Track Master edit">Undo</button>
           <button id="voxRedoBtn" type="button" disabled title="Redo Track Master edit">Redo</button>
           <button id="voxSongFxBtn" class="vox-song-fx-btn" type="button" title="Effects on the whole song: EQ, glue, the shared reverb and delay, width, pump">Song FX</button>
+          <button id="voxHeadphonesBtn" type="button" aria-pressed="false" title="Recording with headphones. Tap for No-headphones mode (echo cancellation removes the backing from the mic)." aria-label="No-headphones mode">🎧</button>
         </div>
         <div id="voxHarmonyGuide" class="vox-harmony-guide" aria-live="polite">
           <div><strong>Chords Used</strong><span id="voxChordsUsed">—</span></div>
@@ -482,6 +483,11 @@
             <div id="voxSongRangeFill" class="vox-song-range-fill" aria-hidden="true"></div>
             <button id="voxSongStartLocator" class="vox-song-locator start" type="button" aria-label="Song start locator" title="Drag to set song start"><span>START</span></button>
             <button id="voxSongEndLocator" class="vox-song-locator end" type="button" aria-label="Song end locator" title="Drag to set song finish"><span>FINISH</span></button>
+            <div id="voxLoopBand" class="vox-loop-band" hidden title="Loop: drag ⟦ or ⟧ to set where it starts and ends, or drag the middle to move it">
+              <button class="vox-loop-handle start" data-loop-edge="start" type="button" aria-label="Loop start marker">⟦</button>
+              <span class="vox-loop-label">LOOP</span>
+              <button class="vox-loop-handle end" data-loop-edge="end" type="button" aria-label="Loop end marker">⟧</button>
+            </div>
           </div>
           <div id="voxRuler" class="vox-ruler" aria-label="Track Master timeline ruler"></div>
           <div id="voxTracks" class="vox-tracks"></div>
@@ -499,7 +505,7 @@
         <button id="voxPlayTransportBtn" class="accent" type="button" title="Play" aria-label="Play">▶</button>
         <button id="voxPauseTransportBtn" type="button" title="Pause" aria-label="Pause">Ⅱ</button>
         <button id="voxRecordTransportBtn" class="vox-record-transport" type="button" title="Record into selected vocal track" aria-label="Record">●</button>
-        <button id="voxHeadphonesBtn" type="button" aria-pressed="false" title="Recording with headphones. Tap for No-headphones mode (echo cancellation removes the backing from the mic)." aria-label="No-headphones mode">🎧</button>
+        <button id="voxLoopBtn" type="button" aria-pressed="false" title="Loop: repeat a section (L)" aria-label="Loop">🔁</button>
         <button id="voxAutoScrollBtn" type="button" aria-pressed="true" title="AutoScroll — follow playhead" aria-label="AutoScroll">→</button>
         <button id="voxLyricsTransportBtn" type="button" title="Open Song Rider Pro lyrics">Lyrics</button>
       </div>
@@ -546,9 +552,9 @@
   <!-- html2canvas and jsPDF are loaded on demand by the PDF/PNG export (app.js). -->
   <script src="app.js?v=3.4.12"></script>
   <script src="music-fx.js?v=1.0.0"></script>
-  <script src="parts.js?v=3.4.13"></script>
+  <script src="parts.js?v=3.4.14"></script>
   <script src="scale-rider.js?v=3.4.1"></script>
-  <script src="beat-maker.js?v=3.4.6"></script>
+  <script src="beat-maker.js?v=3.4.7"></script>
   <script src="skins.js?v=3.5.0"></script>
 </body>
 </html>

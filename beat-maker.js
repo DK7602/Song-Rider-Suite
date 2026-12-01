@@ -65,7 +65,7 @@
   let mainArrangement = null;
   let mainArrangementRangeStart = 0;
   let mainArrangementRangeEnd = null;
-  let mainArrangementCanLoop = true;
+  let mainArrangementCanLoop = true, mainArrangementForceLoop = false;
   let eventEditCommit = null;
   let eventEditClose = null;
   let eventEditPriorBeat = null;
@@ -674,7 +674,7 @@
   }
   function loopsAt(end){
     const start=Math.max(0,Number(mainArrangementRangeStart)||0);
-    return !!mainArrangement&&Number.isFinite(end)&&end>start&&mainArrangementCanLoop&&!!$('loopToggle')?.checked;
+    return !!mainArrangement&&Number.isFinite(end)&&end>start&&mainArrangementCanLoop&&(mainArrangementForceLoop||!!$('loopToggle')?.checked);
   }
   // Repeat returns to the song start at the exact moment the transport does, also
   // when the song end is not on the drum grid (vocal clips, dragged end marker).
@@ -729,7 +729,7 @@
     startMainScheduler();
     return t0;
   }
-  function stopMainDrums(){ mainGen++; cancelQueuedMainHits(); mainPlaying=false; mainArrangement=null; mainArrangementRangeStart=0; mainArrangementRangeEnd=null; mainArrangementCanLoop=true; mainGainScale=1; clearInterval(mainTimer); mainTimer=null; }
+  function stopMainDrums(){ mainGen++; cancelQueuedMainHits(); mainPlaying=false; mainArrangement=null; mainArrangementRangeStart=0; mainArrangementRangeEnd=null; mainArrangementCanLoop=true; mainArrangementForceLoop=false; mainGainScale=1; clearInterval(mainTimer); mainTimer=null; }
 
   // Main-transport drums are started and stopped explicitly by the transport
   // (CRPParts.startPlayback/stopPlayback, or the core's fallback player).
@@ -778,10 +778,10 @@
     async startArrangementNow(events,delaySeconds=.01,startBeat=0,gainScale=1,options={}){
       const list=(Array.isArray(events)?events:[]).filter(e=>Number(e?.durationBeats)>0);if(!beat.enabled||!list.length||arrangementHitCount(list)===0)return null;
       const gen=++mainGen;
-      stopPreview();try{await ensureDrums();if(gen!==mainGen)return null;mainPlaying=true;mainArrangement=JSON.parse(JSON.stringify(list));mainArrangementRangeStart=Math.max(0,Number(options?.rangeStart)||0);mainArrangementRangeEnd=Number.isFinite(Number(options?.rangeEnd))?Math.max(mainArrangementRangeStart+.03,Number(options.rangeEnd)):null;mainArrangementCanLoop=options?.canLoop!==false;mainGainScale=Math.max(0,Math.min(1,Number(gainScale)||0));const t0=placeMainStart(startBeat,delaySeconds,startTimeOn(options));startMainScheduler();return t0;}catch(e){console.error(e);return null;}
+      stopPreview();try{await ensureDrums();if(gen!==mainGen)return null;mainPlaying=true;mainArrangement=JSON.parse(JSON.stringify(list));mainArrangementRangeStart=Math.max(0,Number(options?.rangeStart)||0);mainArrangementRangeEnd=Number.isFinite(Number(options?.rangeEnd))?Math.max(mainArrangementRangeStart+.03,Number(options.rangeEnd)):null;mainArrangementCanLoop=options?.canLoop!==false;mainArrangementForceLoop=options?.forceLoop===true;mainGainScale=Math.max(0,Math.min(1,Number(gainScale)||0));const t0=placeMainStart(startBeat,delaySeconds,startTimeOn(options));startMainScheduler();return t0;}catch(e){console.error(e);return null;}
     },
     updateArrangement(events,options={}){
-      if(!mainArrangement)return false;const list=(Array.isArray(events)?events:[]).filter(e=>Number(e?.durationBeats)>0);mainArrangement=JSON.parse(JSON.stringify(list));if(Number.isFinite(Number(options?.rangeStart)))mainArrangementRangeStart=Math.max(0,Number(options.rangeStart));if(Number.isFinite(Number(options?.rangeEnd)))mainArrangementRangeEnd=Math.max(mainArrangementRangeStart+.03,Number(options.rangeEnd));if(options?.canLoop!==undefined)mainArrangementCanLoop=options.canLoop!==false;return true;
+      if(!mainArrangement)return false;const list=(Array.isArray(events)?events:[]).filter(e=>Number(e?.durationBeats)>0);mainArrangement=JSON.parse(JSON.stringify(list));if(Number.isFinite(Number(options?.rangeStart)))mainArrangementRangeStart=Math.max(0,Number(options.rangeStart));if(Number.isFinite(Number(options?.rangeEnd)))mainArrangementRangeEnd=Math.max(mainArrangementRangeStart+.03,Number(options.rangeEnd));if(options?.canLoop!==undefined)mainArrangementCanLoop=options.canLoop!==false;if(options?.forceLoop!==undefined)mainArrangementForceLoop=options.forceLoop===true;return true;
     },
     getUpdatedAt(){ return Number(beatUpdatedAt)||0; },
     loadProject(project){

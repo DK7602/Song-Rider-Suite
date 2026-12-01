@@ -419,9 +419,9 @@ async function noHeadphonesMode(page) {
   const c = await page.evaluate(() => window.__micConstraints.map(x => x.audio.echoCancellation));
   assert.deepEqual(c, [false, true], 'echo cancellation only in No-headphones mode');
   await page.evaluate(() => window.CRPParts.openTrackMaster()); await page.waitForSelector('#voxHeadphonesBtn');
-  assert.equal(await page.textContent('#voxHeadphonesBtn'), '🔊');
+  assert.equal(await page.textContent('#voxHeadphonesBtn'), '🔊 No headphones');
   await tap(page, '#voxHeadphonesBtn');
-  assert.equal(await page.textContent('#voxHeadphonesBtn'), '🎧');
+  assert.equal(await page.textContent('#voxHeadphonesBtn'), '🎧 Headphones');
   assert.equal(await page.evaluate(() => document.getElementById('vocalNoHeadphones').checked), false);
   assert.equal(await page.evaluate(() => localStorage.getItem('crp-vocal-no-headphones-v1')), '0');
 }

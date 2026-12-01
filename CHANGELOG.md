@@ -53,8 +53,19 @@
 - The sounds are served by the app itself and kept on the device after first use, so they load faster
   and work offline. The old General MIDI sounds remain as an automatic backup.
 
+### Track Master: loop a section
+- **🔁 Loop** in the transport (L on a computer) loops the selected time range, or 4 bars from the playhead.
+- **Loop markers**: a cyan strip with ⟦ ⟧ handles under the START/FINISH flags. Drag a handle to set the
+  loop's start or end, or the middle to move it; they snap to the grid. Labelled with the bars it plays
+  ("LOOP bars 1–4").
+- While on, the transport plays and repeats between the markers, with Repeat on or off: instruments, vocals
+  and the drum regions (Beat Maker follows the loop range). Changing the loop while playing takes effect at
+  once. Saved with the song; undoable; the WAV export still uses START/FINISH.
+- The 🎧 No-headphones button moved from the transport to Track Master's toolbar (icon only on phones), so
+  the transport keeps one row on phones with 🔁 added.
+
 ### Vocals: No-headphones mode, and a warning when the backing got into the mic
-- **No-headphones mode** (per device): a box under 🎙 Mic and a 🎧/🔊 button in Track Master's transport.
+- **No-headphones mode** (per device): a box under 🎙 Mic and a 🎧 Headphones / 🔊 No headphones button in Track Master's toolbar.
   It records with the browser's echo cancellation, which takes most of the backing out of the mic.
 - **Backing in the mic is detected.** While a take records over backing, what the speakers play is captured
   too; afterwards the two are compared (GCC-PHAT on the voice band: the backing's own waveform shows as one

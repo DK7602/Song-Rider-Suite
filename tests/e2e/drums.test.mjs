@@ -324,6 +324,66 @@ async function drumFeel(page) {
   assert.ok(region[0].durationBeats >= 8, `region ${region[0].durationBeats} beats`);
 }
 
+// Track Master loop: 🔁 makes a loop, the ⟦ ⟧ markers are dragged to beats 4–10, and with Repeat off the
+// song repeats that section: kicks only on each bar's beat 1, so they come 4 beats then 2 beats apart.
+// Chords restart with the loop. L toggles it; it is saved with the song; turning it off ends the repeat.
+async function trackMasterLoop(page) {
+  await loadSong(page, { bpm: 120 });
+  await page.evaluate(() => {
+    document.getElementById('loopToggle').checked = false;
+    const beat = window.CRPBeatMaker.getBeat(); for (const id of Object.keys(beat.tracks)) beat.tracks[id] = beat.tracks[id].map(() => []);
+    beat.tracks.kick1[0] = [0]; window.CRPBeatMaker.setBeat(beat, { persist: false });
+    window.CRPParts.loadProject({ parts: { ...window.CRPParts.capture(), drumEvents: [{ id: 'drums-1', startBeat: 0, durationBeats: 16, patternOffsetBeats: 0, pattern: beat }] } });
+    window.CRPBeatMaker.setBeat(beat, { persist: false });
+  });
+  await openTrackMaster(page);
+  await tap(page, '#voxLoopBtn');
+  assert.equal(await page.evaluate(() => window.CRPParts.capture().loop.on), true, 'Loop on');
+  // Drag the end marker to beat 10, then the start marker to beat 4. Like a finger on a phone: scroll the
+  // marker into view, drag at most 3 beats at a time.
+  const loopNow = () => page.evaluate(() => { const l = window.CRPParts.capture().loop; return [l.start, l.end]; });
+  const drag = async (sel, target) => {
+    const edge = sel.includes('end') ? 1 : 0;
+    for (let guard = 0; guard < 8; guard++) {
+      const cur = (await loopNow())[edge]; if (Math.abs(cur - target) < 1e-6) return;
+      const next = cur + Math.max(-3, Math.min(3, target - cur));
+      const geo = await page.evaluate(([lo]) => {
+        const sc = document.getElementById('voxTimelineScroller'), l = window.CRPParts.capture().loop, band = document.getElementById('voxLoopBand');
+        const ppb = band.getBoundingClientRect().width / (l.end - l.start); sc.scrollLeft = Math.max(0, (lo - .5) * ppb);
+        const r = band.getBoundingClientRect(); return { ppb, zero: r.left - l.start * ppb };
+      }, [Math.min(cur, next)]);
+      await page.waitForTimeout(80);
+      const h = await page.locator(sel).boundingBox(), from = { x: h.x + h.width / 2, y: h.y + h.height / 2 }, toX = from.x + (next - cur) * geo.ppb;
+      if (page.touch) {
+        const fire = (type, x) => page.evaluate(([type, x, y]) => { const target = type === 'pointerdown' ? document.elementFromPoint(x, y) : window; target.dispatchEvent(new PointerEvent(type, { pointerId: 7, pointerType: 'touch', isPrimary: true, clientX: x, clientY: y, bubbles: true, cancelable: true, button: 0, buttons: type === 'pointerup' ? 0 : 1 })); }, [type, x, from.y]);
+        await fire('pointerdown', from.x); for (let i = 1; i <= 8; i++) await fire('pointermove', from.x + (toX - from.x) * i / 8); await fire('pointerup', toX);
+      } else { await page.mouse.move(from.x, from.y); await page.mouse.down(); await page.mouse.move(toX, from.y, { steps: 8 }); await page.mouse.up(); }
+      await page.waitForTimeout(150);
+    }
+  };
+  await drag('.vox-loop-handle.end', 10);
+  await drag('.vox-loop-handle.start', 4);
+  assert.deepEqual(await loopNow(), [4, 10]);
+  await page.evaluate(() => { document.getElementById('voxTimelineScroller').scrollLeft = 0; });
+  await playTrackMaster(page);
+  const w = await playWindow(page, 7600);
+  const all = await hits(page), kicks = all.filter(h => h.id === 'kick-1' && h.when >= w.from - .3 && h.when < w.to).map(h => h.when).sort((a, b) => a - b);
+  const gaps = kicks.slice(1).map((k, i) => +(k - kicks[i]).toFixed(2));
+  assert.ok(gaps.length >= 3, `kicks: ${gaps.length + 1}`);
+  for (let i = 0; i < gaps.length; i++) assert.ok(Math.abs(gaps[i] - (i % 2 ? 1 : 2)) < .01, `kick gaps ${gaps.join(', ')} (expected 2, 1, 2, 1…: beats 4 and 8, then back to 4)`);
+  // Chords: F (beat 4) and G (beat 8) alternate; the song never reaches C at beat 12.
+  const onsets = chordOnsets(all).filter(t => t >= kicks[0] - .01);
+  const og = onsets.slice(1).map((k, i) => +(k - onsets[i]).toFixed(2));
+  for (let i = 0; i < Math.min(og.length, 4); i++) assert.ok(Math.abs(og[i] - (i % 2 ? 1 : 2)) < .02, `chord gaps ${og.join(', ')}`);
+  // L turns the loop off: the song then plays on to its end and stops (Repeat is off).
+  await page.keyboard.press('l'); await page.waitForTimeout(200);
+  assert.equal(await page.evaluate(() => window.CRPParts.capture().loop.on), false, 'L turns it off');
+  await page.waitForTimeout(5200);
+  assert.equal(await page.evaluate(() => window.CRPParts.isPlaying()), false, 'without the loop the song ends');
+  const saved = await page.evaluate(() => window.CRPParts.capture().loop);
+  assert.deepEqual([saved.start, saved.end], [4, 10], 'the markers are kept (saved with the song)');
+}
+
 browser = await chromium.launch({ args: ['--autoplay-policy=no-user-gesture-required'] });
 console.log(`Drum playback e2e tests against ${BASE}`);
 try {
@@ -336,6 +396,8 @@ try {
   await test('phone: drums switched on during playback join on the beat', () => withPage(PHONE, drumsSwitchedOnDuringPlaybackJoin));
   await test('desktop: Stop while the drum samples load leaves no drums playing', () => withPage(DESKTOP, stopWhileDrumsLoad, { drumDelayMs: 1500 }));
   await test('desktop: Chord Rider Play plays the drums on the beat and Stop stops them', () => withPage(DESKTOP, chordRiderPlayDrums, { path: '/' }));
+  await test('desktop: Track Master loop: drag the markers, the section repeats (drums and chords), L turns it off', () => withPage(DESKTOP, trackMasterLoop));
+  await test('phone: Track Master loop: drag the markers, the section repeats (drums and chords), L turns it off', () => withPage(PHONE, trackMasterLoop));
   await test('desktop: Feel plays the pattern at half time and double time (chosen in the drum editor)', () => withPage(DESKTOP, drumFeel, { path: '/' }));
   await test('phone: Feel plays the pattern at half time and double time (chosen in the drum editor)', () => withPage(PHONE, drumFeel, { path: '/' }));
   await test('phone: Chord Rider Play plays the drums on the beat and Stop stops them', () => withPage(PHONE, chordRiderPlayDrums, { path: '/' }));
