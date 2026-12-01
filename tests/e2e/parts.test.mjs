@@ -430,10 +430,17 @@ async function oddMicTiming(page) {
   await page.waitForFunction(() => window.CRPParts.capture().items.find(p => p.type === 'vocal').recordings.length === 2, null, { timeout: 10000 });
   t = await takes();
   assert.ok(t.length === 2 && !t[1].approx && t[1].d > 2.2 && t[1].d < 4, `latency in ms: normal take ${JSON.stringify(t[1])}`);
+  // The audio engine delivers nothing (mic context stuck): the browser's own recording of the mic is used.
   await page.evaluate(() => { window.__micMode = 'silent'; });
-  await recordTake(page, 2000); await page.waitForTimeout(2500);
-  assert.equal((await takes()).length, 2, 'no sound: no take');
-  assert.match(await page.textContent('#vocalSpeechStatus'), /the microphone sent no sound/);
+  await recordTake(page, 3000);
+  await page.waitForFunction(() => window.CRPParts.capture().items.find(p => p.type === 'vocal').recordings.length === 3, null, { timeout: 12000 });
+  t = await takes();
+  assert.ok(t[2].approx && t[2].d > 2 && t[2].d < 4, `engine silent: backup take ${JSON.stringify(t[2])}`);
+  // ...and with no browser recorder either: no take, and the message says the mic sent nothing.
+  await page.evaluate(() => { window.MediaRecorder = undefined; });
+  await recordTake(page, 2000); await page.waitForTimeout(3000);
+  assert.equal((await takes()).length, 3, 'no sound at all: no take');
+  assert.match(await page.textContent('#vocalSpeechStatus'), /the microphone sent no sound .*heard 0\.0 s/);
 }
 // No-headphones mode with Chrome's beeping test mic (a tone right on the backing's G): every take is saved and
 // none is flagged. (A steady tone in tune with a backing note used to look like backing in the mic, and the
@@ -486,7 +493,7 @@ try {
   await test('desktop: No-headphones mode turns on echo cancellation (Mic panel and Track Master agree)', () => withPage(DESKTOP, noHeadphonesMode));
   await test('desktop: a take without backing in the mic is not flagged', () => withPage(DESKTOP, noBleedWithoutBackingInMic));
   await test('desktop: a take with the backing in the mic is flagged and the singer is told', () => withPage(DESKTOP, bleedIsFlagged));
-  await test('desktop: odd phone timing (clock off, latency in ms) still saves the take; a silent mic is explained', () => withPage(DESKTOP, oddMicTiming));
+  await test('desktop: odd phone timing (clock off, latency in ms, audio engine silent) still saves the take; no sound is explained', () => withPage(DESKTOP, oddMicTiming));
   {
     const beepBrowser = await chromium.launch({ args: ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream', '--autoplay-policy=no-user-gesture-required'] });
     try { await test('desktop: No-headphones mode, beeping test mic: every take saved, none flagged', () => withPage(DESKTOP, noFalseBleedWarning, beepBrowser)); }

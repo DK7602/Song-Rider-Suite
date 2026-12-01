@@ -1352,9 +1352,35 @@
   // {open(at), close(at), finish(at) -> Float32Array[]}: the mic stream through a
   // take gate. AudioWorklet recorder (frame-stamped blocks), or a ScriptProcessor
   // whose block times are estimated from playbackTime.
+  // A second, independent recording of the same mic with the browser's own recorder (MediaRecorder, what
+  // voice-memo and call sites use). It does not go through the audio engine, which on some phones in call
+  // mode (No-headphones mode) delivers little or nothing to the take. Used only if the take comes out empty.
+  function startBackupRecorder(stream){
+    if(!window.MediaRecorder||!stream)return null;
+    try{
+      const mr=new MediaRecorder(stream),chunks=[],b={mr,chunks,startPerf:performance.now()};
+      mr.ondataavailable=e=>{if(e.data?.size)chunks.push(e.data);};
+      mr.onstart=()=>{b.startPerf=performance.now();};
+      mr.start(500);
+      b.stop=()=>new Promise(res=>{if(mr.state==='inactive'){res();return;}const t=setTimeout(res,1500);mr.onstop=()=>{clearTimeout(t);res();};try{mr.stop();}catch{clearTimeout(t);res();}});
+      return b;
+    }catch(err){console.warn('Backup recorder unavailable',err);return null;}
+  }
+  async function backupTakeSamples(b,ctx,fromPerf,toPerf){
+    await b.stop();if(!b.chunks.length)return [];
+    try{
+      const blob=new Blob(b.chunks,{type:b.mr.mimeType||b.chunks[0].type||'audio/webm'});
+      const buf=await ctx.decodeAudioData(await blob.arrayBuffer()),d=buf.getChannelData(0),rate=buf.sampleRate;
+      let a=Number.isFinite(fromPerf)?Math.round((fromPerf-b.startPerf)/1000*rate):0,z=Number.isFinite(toPerf)?Math.round((toPerf-b.startPerf)/1000*rate):d.length;
+      a=Math.max(0,Math.min(d.length,a));z=Math.max(a,Math.min(d.length,z));
+      if(z-a<rate*.25){a=0;z=d.length;}
+      return [d.slice(a,z)];
+    }catch(err){console.warn('Backup recording could not be decoded',err);return [];}
+  }
   async function createRecorder(){
     const rate=micCtx.sampleRate,gate=createTakeGate(rate),sink=micCtx.createGain();
     sink.gain.value=0;sink.connect(micCtx.destination);
+    const backup=startBackupRecorder(micStream);
     let stopStream=null;
     if(await ensureVocalWorklet(micCtx)){
       try{
@@ -1387,11 +1413,18 @@
         let out=gate.samples();const st=gate.stats;
         // Lined up with the backing, the take came out (nearly) empty although the mic sent audio: keep what it
         // sent from when the backing started.
+        const len=x=>x.reduce((n,a)=>n+a.length,0);
         if(st.keptFrames<rate*.25&&st.rawFrames>=rate*.5){
           let re=Number.isFinite(salvageFromPerf)?gate.rawFromPerf(salvageFromPerf,salvageToPerf):[];
-          if(re.reduce((n,a)=>n+a.length,0)<rate*.25)re=gate.rawFromPerf(-Infinity,salvageToPerf); // all of it
-          if(re.reduce((n,a)=>n+a.length,0)>=rate*.25){out=re;out.salvaged=true;}
+          if(len(re)<rate*.25)re=gate.rawFromPerf(-Infinity,salvageToPerf); // all of it
+          if(len(re)>=rate*.25){out=re;out.salvaged=true;}
         }
+        // Still (nearly) empty: the browser's own recording of the same mic.
+        if(len(out)<rate*.25&&backup){
+          const bk=await backupTakeSamples(backup,micCtx,salvageFromPerf,salvageToPerf);
+          if(len(bk)>=rate*.25){out=bk;out.salvaged=true;out.backup=true;}
+        }else if(backup)backup.stop();
+        st.backupBytes=backup?backup.chunks.reduce((n,c)=>n+c.size,0):-1;
         out.stats=st;
         return out;
       }
@@ -1591,9 +1624,12 @@
       if(duration<.25){
         // Say what the mic did, so a device problem can be told from a tap that was too quick.
         const heard=(Number(st.received)||0)/rate,mode=noHeadphonesMode()?' in No-headphones mode':'';
-        const msg=heard<.25
-          ?`No take: the microphone sent no sound${mode} (${Math.round(rate)} Hz, mic clock ${micCtx?.state||'unknown'}).${mode?' Turn off No-headphones mode (🎧 Headphones) and try again.':' Check that no other app is using the mic, then try again.'}`
-          :`Recording was too short (${heard.toFixed(1)} s heard).`;
+        // Details to send if this keeps happening: mic audio heard / kept, the backup recorder's bytes, the
+        // sample rate and the mic clock's state.
+        const info=`heard ${heard.toFixed(1)} s, kept ${((Number(st.keptFrames)||0)/rate).toFixed(1)} s, backup ${st.backupBytes>=0?Math.round(st.backupBytes/1024)+' KB':'none'}, ${Math.round(rate)} Hz, ${micCtx?.state||'?'}`;
+        const msg=heard<.25&&!(st.backupBytes>0)
+          ?`No take: the microphone sent no sound${mode} (${info}).${mode?' Turn off No-headphones mode (🎧 Headphones) and try again.':' Check that no other app is using the mic, then try again.'}`
+          :`No take${mode}: the recording came back too short (${info}).${mode?' Turn off No-headphones mode (🎧 Headphones) and try again.':''}`;
         core.status(msg);if(wasVox)voxStatus(msg);if($('vocalSpeechStatus'))$('vocalSpeechStatus').textContent=msg;
         return;
       }

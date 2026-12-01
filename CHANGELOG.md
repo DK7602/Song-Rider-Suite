@@ -53,6 +53,14 @@
 - The sounds are served by the app itself and kept on the device after first use, so they load faster
   and work offline. The old General MIDI sounds remain as an automatic backup.
 
+### Vocals: a backup recorder for phones whose audio engine stalls in call mode
+Recording in No-headphones mode on a phone still said the take was too short: in call mode the audio engine
+can deliver little or no mic audio to the take. Each take now also runs the browser's own recorder
+(MediaRecorder, what voice-memo and call sites use) on the same mic. If the take comes out empty, that
+recording is decoded and trimmed (from when the backing was heard to Stop) and saved instead, marked as
+approximate timing. If nothing at all came in, the message gives the details (audio heard and kept, the
+backup's size, sample rate, engine state) to send along.
+
 ### Vocals: a take is kept even when the phone's timing is off (No-headphones mode)
 On a phone, recording in No-headphones mode said "Recording was too short" and kept nothing. Echo
 cancellation puts Android into call mode, where the timing a take is lined up with can be wrong (the mic
