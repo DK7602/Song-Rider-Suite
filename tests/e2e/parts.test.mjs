@@ -53,8 +53,8 @@ const INSTRUMENT = `(() => {
 
 // ---- Harness ----
 let browser;
-async function withPage(device, fn) {
-  const context = await browser.newContext({ ...device, permissions: ['microphone'] });
+async function withPage(device, fn, b = browser) {
+  const context = await b.newContext({ ...device, permissions: ['microphone'] });
   await context.route('https://gleitz.github.io/**', route => route.fulfill({ status: 200, contentType: 'application/javascript', body: SOUNDFONT }));
   await context.addInitScript({ content: INSTRUMENT });
   const page = await context.newPage(), errors = [];
@@ -369,6 +369,63 @@ async function vocalLeavesMusicAlone(page) {
   assert.ok(leftDb < -45, `something besides the chords and the vocal is in the mix: ${leftDb.toFixed(1)} dB re the chords`);
 }
 
+// Recorded without headphones, the backing gets into the mic: the take is flagged and the singer told.
+// A song of C and G on every beat (it repeats every second, so it does not matter when the fake mic starts).
+// First the normal fake vowel: no warning. Then a fake mic that also hears the exported backing: a warning.
+async function songOfCG(page) {
+  await page.evaluate(() => { const box = document.getElementById('bpmInput'); box.value = '120'; box.dispatchEvent(new Event('input', { bubbles: true })); box.dispatchEvent(new Event('change', { bubbles: true })); });
+  await setChords(page, Array.from({ length: 24 }, (_, i) => (i % 2 ? 'G' : 'C')), 1);
+}
+const BLEED_MIC = join(tmpdir(), `srs-bleed-mic-${process.pid}.wav`);
+async function noBleedWithoutBackingInMic(page) {
+  await songOfCG(page);
+  await addPart(page, 'vocal');
+  await recordTake(page, 4000); await page.waitForTimeout(1500);
+  const [v] = await vocalParts(page);
+  assert.equal(v.recordings[0].backingInMic, undefined, 'a clean take is not flagged');
+  assert.doesNotMatch(await page.textContent('#vocalSpeechStatus'), /backing got into the mic/);
+  // Keep the backing as the speakers would play it, for the next test's fake mic.
+  await page.evaluate(() => window.CRPParts.openAudioExport());
+  await page.evaluate(() => { for (const b of document.querySelectorAll('#audioExportModal [data-audio-part]')) { const t = window.CRPParts.capture().items.find(p => p.id === b.dataset.audioPart)?.type; b.checked = t !== 'vocal'; } const d = document.getElementById('audioExportDrums'); if (d) d.checked = false; });
+  const [download] = await Promise.all([page.waitForEvent('download', { timeout: 60000 }), tap(page, '#audioExportGo')]);
+  const wav = readFileSync(await download.path()), ch = wav.readUInt16LE(22), sr = wav.readUInt32LE(24), n = (wav.length - 44) / (2 * ch);
+  const voice = readFileSync(FAKE_MIC), vn = (voice.length - 44) / 2, out = Buffer.alloc(44 + n * 2);
+  voice.copy(out, 0, 0, 44); out.writeUInt32LE(36 + n * 2, 4); out.writeUInt32LE(sr, 24); out.writeUInt32LE(sr * 2, 28); out.writeUInt32LE(n * 2, 40);
+  for (let i = 0; i < n; i++) {
+    const back = wav.readInt16LE(44 + i * 2 * ch) / 32768, v = voice.readInt16LE(44 + (i % vn) * 2) / 32768;
+    out.writeInt16LE(Math.max(-32767, Math.min(32767, Math.round((v * .6 + back * .5) * 32767))), 44 + i * 2);
+  }
+  writeFileSync(BLEED_MIC, out);
+}
+async function bleedIsFlagged(page) {
+  await songOfCG(page);
+  await addPart(page, 'vocal');
+  await recordTake(page, 4000);
+  await page.waitForFunction(() => /backing got into the mic/.test(document.getElementById('vocalSpeechStatus')?.textContent || ''), null, { timeout: 8000 });
+  const [v] = await vocalParts(page);
+  assert.equal(v.recordings[0].backingInMic, true, 'the take is flagged');
+  assert.match(await page.textContent('#vocalTakes, .vocal-takes, body'), /Backing in mic/);
+}
+// No-headphones mode asks the browser for echo cancellation; the Mic panel box and Track Master's 🎧 agree.
+async function noHeadphonesMode(page) {
+  await page.evaluate(() => {
+    const md = navigator.mediaDevices, gum = md.getUserMedia.bind(md); window.__micConstraints = [];
+    md.getUserMedia = async (c) => { window.__micConstraints.push(JSON.parse(JSON.stringify(c))); return gum(c); };
+  });
+  await addPart(page, 'vocal');
+  await recordTake(page, 1200);
+  await page.evaluate(() => { const b = document.getElementById('vocalNoHeadphones'); b.checked = true; b.dispatchEvent(new Event('change', { bubbles: true })); });
+  await recordTake(page, 1200);
+  const c = await page.evaluate(() => window.__micConstraints.map(x => x.audio.echoCancellation));
+  assert.deepEqual(c, [false, true], 'echo cancellation only in No-headphones mode');
+  await page.evaluate(() => window.CRPParts.openTrackMaster()); await page.waitForSelector('#voxHeadphonesBtn');
+  assert.equal(await page.textContent('#voxHeadphonesBtn'), '🔊');
+  await tap(page, '#voxHeadphonesBtn');
+  assert.equal(await page.textContent('#voxHeadphonesBtn'), '🎧');
+  assert.equal(await page.evaluate(() => document.getElementById('vocalNoHeadphones').checked), false);
+  assert.equal(await page.evaluate(() => localStorage.getItem('crp-vocal-no-headphones-v1')), '0');
+}
+
 browser = await chromium.launch({ args: ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream', `--use-file-for-fake-audio-capture=${FAKE_MIC}`, '--autoplay-policy=no-user-gesture-required'] });
 console.log(`Baby DAW / Track Master e2e tests against ${BASE}`);
 try {
@@ -384,6 +441,13 @@ try {
   await test('desktop: a hot take plays at the vocal chain\'s level (instruments do not pump or distort)', () => withPage(DESKTOP, hotTakeIsLevelMatched));
   await test('desktop: a vocal with Auto-Tune leaves the chords exactly as they are (no ducking, no distortion)', () => withPage(DESKTOP, vocalLeavesMusicAlone));
   await test('desktop: computer mics: plainer settings, the mic\'s own rate, released after the take, a blocked mic explained', () => withPage(DESKTOP, computerMicProblems));
+  await test('desktop: No-headphones mode turns on echo cancellation (Mic panel and Track Master agree)', () => withPage(DESKTOP, noHeadphonesMode));
+  await test('desktop: a take without backing in the mic is not flagged', () => withPage(DESKTOP, noBleedWithoutBackingInMic));
+  {
+    const bleedBrowser = await chromium.launch({ args: ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream', `--use-file-for-fake-audio-capture=${BLEED_MIC}`, '--autoplay-policy=no-user-gesture-required'] });
+    try { await test('desktop: a take with the backing in the mic is flagged and the singer is told', () => withPage(DESKTOP, bleedIsFlagged, bleedBrowser)); }
+    finally { await bleedBrowser.close(); }
+  }
 } finally { await browser.close(); }
 console.log(`\n${passes} passed, ${failures} failed`);
 process.exit(failures ? 1 : 0);

@@ -4816,3 +4816,4 @@ html #voxBoxStatus{display:-webkit-box!important;-webkit-box-orient:vertical;-we
    so a timeline full of clips could not be scrolled by finger. */
 .vox-box-page .vox-track-row .vox-event,.vox-box-page .vox-track-row .vox-instrument-event{touch-action:pan-x pan-y}
 .vox-box-page.range-select-mode .vox-track-row .vox-event,.vox-box-page.range-select-mode .vox-track-row .vox-instrument-event{touch-action:pan-y!important}
+.vocal-noheadphones{margin-top:8px!important;}

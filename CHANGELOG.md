@@ -53,6 +53,14 @@
 - The sounds are served by the app itself and kept on the device after first use, so they load faster
   and work offline. The old General MIDI sounds remain as an automatic backup.
 
+### Vocals: No-headphones mode, and a warning when the backing got into the mic
+- **No-headphones mode** (per device): a box under 🎙 Mic and a 🎧/🔊 button in Track Master's transport.
+  It records with the browser's echo cancellation, which takes most of the backing out of the mic.
+- **Backing in the mic is detected.** While a take records over backing, what the speakers play is captured
+  too; afterwards the two are compared (GCC-PHAT on the voice band: the backing's own waveform shows as one
+  sharp peak at the speaker-to-mic delay, a voice that only follows the beat does not). A take with backing
+  in it gets a message (in Track Master and the vocal panel) and a ⚠ Backing in mic badge.
+
 ### Vocals no longer pump or distort the music (even quiet ones)
 The piano still distorted under a quiet, rapped vocal with Auto-Tune. Vocals and music shared the master's
 loudness stage (+14 dB drive, glue compressor, fast limiter), set for the quiet instrument samples; a vocal

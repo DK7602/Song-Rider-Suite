@@ -120,7 +120,7 @@
   let songFxSettings=normalizeSongFxSettings(null),drumsFxSettings=normalizeDrumsFx(null);
   let voxLastHarmonyBeatKey='';
   let liveEditTimer=null,bpmRestartTimer=null,mediaPositionTimer=null,mediaKeepAlive=null,mediaKeepAliveUrl='',mediaPausedBeat=0,mediaActionsInstalled=false;
-  let audioCtx=null, mixInput=null, songFx=null, auditionFx=null, cycleTimer=null, vocalMixInput=null, vocalSongFx=null;
+  let audioCtx=null, mixInput=null, songFx=null, auditionFx=null, cycleTimer=null, vocalMixInput=null, vocalSongFx=null, liveMaster=null;
   // Per-playback graph (dropped by silenceScheduledAudio): part players/buses,
   // live voices and clip sources, vocal FX chains, music FX chains (part track FX,
   // clip FX chains, the drums' chains) and the queued windows.
@@ -133,7 +133,7 @@
   // millions of audio samples on the UI thread while WebAudio playback is running.
   const voxWaveformPeakCache=new Map();
   let micStream=null,micCtx=null,micSource=null,micAnalyser=null,micMeterRaf=0,currentPreview=null;
-  let micOpenedForTake=false;
+  let micOpenedForTake=false,recordBleedStarted=false;
   let recorder=null,recording=false,recordingPaused=false,recordingResuming=false,recordTimer=null,recordScope=null,recordInsertBeat=0,recordTargetPartId=null,recordStartedFromVox=false,recordResumeBeat=0;
   let recordedSec=0,recordOpenedAtPerf=null; // captured seconds: closed gate spans + the open one
   let leadBarClipboard=null;
@@ -1043,7 +1043,8 @@
       const onTimeline=audible.has(String(take.id)),using=onTimeline&&p.activeTakeId===take.id,unstored=unstoredTakes.has(String(take.id));
       const row=document.createElement('div');row.className='vocal-take'+(using?' active':'');
       const main=document.createElement('div');main.className='vocal-take-main';
-      const badge=unstored?'<span class="cloud-badge pending">⚠ Not saved</span>':`<span class="cloud-badge ${take.cloud?'':'pending'}">${take.cloud?'☁ Cloud':'Device'}</span>`;
+      const badge=(unstored?'<span class="cloud-badge pending">⚠ Not saved</span>':`<span class="cloud-badge ${take.cloud?'':'pending'}">${take.cloud?'☁ Cloud':'Device'}</span>`)
+        +(take.backingInMic?'<span class="cloud-badge pending take-bleed" title="The backing got into the mic: re-record with headphones or No-headphones mode">⚠ Backing in mic</span>':'');
       main.innerHTML=`<div class="vocal-take-name">${escapeHtml(take.name||'Vocal take')}${badge}</div><div class="vocal-take-meta">${fmtTime(take.duration)} • ${take.sampleRate||48000} Hz WAV • ${new Date(take.createdAt).toLocaleString()}</div>`;
       const use=document.createElement('button');use.type='button';use.className='take-use';
       use.textContent=using?'Using':onTimeline?'In mix':'Use';
@@ -1190,8 +1191,27 @@
   }
   // The cleanest mic mode first; a mic or driver that refuses those settings (some computer mics do)
   // still records with plainer ones.
+  // No-headphones mode (per device): the browser's echo cancellation takes the backing that the speakers
+  // put into the mic back out. The voice sounds a little more processed, so it is off unless chosen.
+  const NO_HEADPHONES_KEY='crp-vocal-no-headphones-v1';
+  function noHeadphonesMode(){try{return localStorage.getItem(NO_HEADPHONES_KEY)==='1';}catch{return false;}}
+  function paintNoHeadphones(){
+    const on=noHeadphonesMode();
+    if($('vocalNoHeadphones'))$('vocalNoHeadphones').checked=on;
+    const b=$('voxHeadphonesBtn');
+    if(b){b.textContent=on?'🔊':'🎧';b.setAttribute('aria-pressed',on?'true':'false');b.classList.toggle('on',on);
+      b.title=on?'No-headphones mode: echo cancellation removes the backing from the mic. Tap to record with headphones.':'Recording with headphones. Tap for No-headphones mode (echo cancellation removes the backing from the mic).';}
+  }
+  async function setNoHeadphonesMode(on){
+    try{localStorage.setItem(NO_HEADPHONES_KEY,on?'1':'0');}catch{}
+    paintNoHeadphones();
+    const msg=on?'No-headphones mode on: echo cancellation takes the backing out of the mic. Headphones still sound best.':'Headphones mode: the cleanest recording. Wear headphones so the backing does not get into the mic.';
+    core.status(msg);if(voxBoxOpen)voxStatus(msg);
+    // An open mic (Mic check) reopens with the new setting.
+    if(micStream?.active&&!recording){await disableMic();try{await ensureMic();}catch(e){core.status(e.message||'Could not access microphone.');}}
+  }
   async function openMicStream(){
-    const md=navigator.mediaDevices,clean={echoCancellation:false,noiseSuppression:false,autoGainControl:false};
+    const md=navigator.mediaDevices,clean={echoCancellation:noHeadphonesMode(),noiseSuppression:false,autoGainControl:false};
     const tries=[{audio:{channelCount:1,sampleRate:{ideal:48000},sampleSize:{ideal:24},...clean}},{audio:clean},{audio:true}];
     let lastErr=null;
     for(const c of tries){
@@ -1363,8 +1383,93 @@
     if(backing&&Math.abs(playbackClockStartBeat-beat)>1e-6){stopPlayback();backing=false;}
     const openAt=backing?micTimeForPlaybackTime(playbackClockStartAudioTime):micTimeSungNow();
     recorder.open(openAt);
+    // The bleed check compares the take's first stretch (to the first pause) with what the speakers played.
+    if(backing&&!recordBleedStarted){recordBleedStarted=true;startBleedTap(playbackClockStartAudioTime);}
     recordOpenedAtPerf=performance.now()+Math.max(0,openAt-micCtx.currentTime)*1000;
     return true;
+  }
+  // ---- Backing in the mic (recorded without headphones) ----
+  // While a take records over backing, what the speakers play (the master's output) is captured too. After
+  // the take, the two are compared with GCC-PHAT: the backing's own waveform, delayed by the trip from the
+  // speakers to the mic, shows as one sharp peak. A voice that only follows the beat does not. Calibration:
+  // clean takes score about 6–8 (rapping on the beat, a sung vowel), up to about 14 for a steady sung note
+  // over chords that contain it; backing 10 dB under the voice about 34, a speaker next to the mic 40+.
+  // 20 keeps clean takes clear and catches backing loud enough to hear in the take.
+  const BLEED_RATE=8000,BLEED_MAX_SEC=30,BLEED_SCORE=20;
+  let bleedTap=null;
+  async function startBleedTap(atAudioTime){
+    stopBleedTap();
+    const out=liveMaster?.output;if(!out||!audioCtx||out.context!==audioCtx)return;
+    if(!await ensureVocalWorklet(audioCtx))return;
+    try{
+      const node=new AudioWorkletNode(audioCtx,'crp-vocal-recorder',{numberOfInputs:1,numberOfOutputs:1,outputChannelCount:[1],channelCount:1,channelCountMode:'explicit',channelInterpretation:'speakers'});
+      const sink=audioCtx.createGain();sink.gain.value=0;node.connect(sink);sink.connect(audioCtx.destination);
+      const rate=audioCtx.sampleRate,tap={node,sink,out,rate,startFrame:Math.round(atAudioTime*rate),chunks:[],frames:0,live:true};
+      node.port.onmessage=e=>{
+        if(e.data?.type!=='audio'||tap.frames>=rate*BLEED_MAX_SEC)return;
+        const from=Math.max(0,tap.startFrame-e.data.frame),samples=e.data.samples;if(from>=samples.length)return;
+        const piece=samples.subarray(from);tap.chunks.push(piece);tap.frames+=piece.length;
+      };
+      out.connect(node);bleedTap=tap;
+    }catch(err){console.warn('Backing tap unavailable',err);}
+  }
+  function stopBleedTap(){
+    const t=bleedTap;if(!t||!t.live)return t;
+    t.live=false;try{t.out.disconnect(t.node);}catch{}try{t.node.port.postMessage({type:'stop'});}catch{}
+    setTimeout(()=>{try{t.node.port.onmessage=null;t.node.disconnect();t.sink.disconnect();}catch{}},300);
+    return t;
+  }
+  function concatChunks(chunks,maxFrames){
+    const n=Math.min(maxFrames,chunks.reduce((a,c)=>a+c.length,0)),out=new Float32Array(n);let o=0;
+    for(const c of chunks){if(o>=n)break;const k=Math.min(c.length,n-o);out.set(c.subarray(0,k),o);o+=k;}
+    return out;
+  }
+  function downsampleTo(x,rate,to){
+    const step=rate/to,n=Math.floor(x.length/step),out=new Float32Array(n),w=Math.max(1,Math.round(step));
+    for(let i=0;i<n;i++){const c=Math.floor(i*step);let s=0,k=0;for(let j=c;j<c+w&&j<x.length;j++,k++)s+=x[j];out[i]=k?s/k:0;}
+    return out;
+  }
+  function fftInPlace(re,im,inverse){
+    const n=re.length;
+    for(let i=1,j=0;i<n;i++){let bit=n>>1;for(;j&bit;bit>>=1)j^=bit;j^=bit;if(i<j){let t=re[i];re[i]=re[j];re[j]=t;t=im[i];im[i]=im[j];im[j]=t;}}
+    for(let len=2;len<=n;len<<=1){
+      const ang=2*Math.PI/len*(inverse?1:-1),wr=Math.cos(ang),wi=Math.sin(ang),half=len>>1;
+      for(let i=0;i<n;i+=len){let cr=1,ci=0;for(let k=0;k<half;k++){const a=i+k,b=a+half,xr=re[b]*cr-im[b]*ci,xi=re[b]*ci+im[b]*cr;re[b]=re[a]-xr;im[b]=im[a]-xi;re[a]+=xr;im[a]+=xi;const t=cr*wr-ci*wi;ci=cr*wi+ci*wr;cr=t;}}
+    }
+    if(inverse)for(let i=0;i<n;i++){re[i]/=n;im[i]/=n;}
+  }
+  // {score, lagSec}: the PHAT correlation peak (voice band, -0.3 to +1 s) over the spread of the other lags.
+  function bleedScore(take,backing,rate){
+    const L=Math.min(take.length,backing.length);if(L<rate*2)return {score:0,lagSec:0};
+    let N=1;while(N<2*L)N<<=1;
+    const tr=new Float64Array(N),ti=new Float64Array(N),br=new Float64Array(N),bi=new Float64Array(N);
+    for(let i=0;i<L;i++){tr[i]=take[i];br[i]=backing[i];}
+    fftInPlace(tr,ti,false);fftInPlace(br,bi,false);
+    const lo=Math.floor(150/rate*N),hi=Math.floor(3500/rate*N);
+    for(let k=0;k<N;k++){
+      const f=Math.min(k,N-k);let r=tr[k]*br[k]+ti[k]*bi[k],im=ti[k]*br[k]-tr[k]*bi[k];const m=Math.hypot(r,im);
+      if(f<lo||f>hi||m<1e-12){r=0;im=0;}else{r/=m;im/=m;}
+      tr[k]=r;ti[k]=im;
+    }
+    fftInPlace(tr,ti,true);
+    const a=Math.round(-.3*rate),b=Math.round(1*rate),val=l=>tr[(l+N)%N];
+    let best=-Infinity,bestLag=0;for(let l=a;l<=b;l++){const v=val(l);if(v>best){best=v;bestLag=l;}}
+    let s=0,c=0;for(let l=a;l<=b;l++){if(Math.abs(l-bestLag)<=8)continue;s+=val(l)**2;c++;}
+    return {score:c&&s>0?best/Math.sqrt(s/c):0,lagSec:bestLag/rate};
+  }
+  async function checkTakeForBleed(p,take,takeSamples,takeRate,tap){
+    if(!tap||!takeSamples?.length||tap.frames<tap.rate*2)return;
+    await delay(30);
+    const backing=concatChunks(tap.chunks,tap.frames);tap.chunks=null;
+    const n=Math.min(takeSamples.length/takeRate,backing.length/tap.rate);if(n<2)return;
+    const t8=downsampleTo(takeSamples.subarray(0,Math.floor(n*takeRate)),takeRate,BLEED_RATE),b8=downsampleTo(backing.subarray(0,Math.floor(n*tap.rate)),tap.rate,BLEED_RATE);
+    let bRms=0;for(const v of b8)bRms+=v*v;if(Math.sqrt(bRms/b8.length)<1e-4)return; // the backing was silent
+    const r=bleedScore(t8,b8,BLEED_RATE);
+    if(r.score<BLEED_SCORE)return;
+    take.backingInMic=true;markPartsDirty();core.scheduleAutoSave();
+    const msg=`${take.name}: the backing got into the mic (no headphones?). It plays along with your voice and blurs the music, and Auto-Tune bends it. Re-record with headphones, or turn on No-headphones mode (🎧 in Track Master, or under 🎙 Mic).`;
+    core.status(msg);if(voxBoxOpen)voxStatus(msg);if($('vocalSpeechStatus'))$('vocalSpeechStatus').textContent=msg;
+    try{await renderVocalTakes(p);}catch{}
   }
   function stopCaptureClock(){if(recordOpenedAtPerf!=null){recordedSec=recordedSeconds();recordOpenedAtPerf=null;}}
   async function beginRecording(options={}){
@@ -1376,7 +1481,7 @@
     try{
       requestPersistentStorage();stopPreview();await ensureMic();stopPlayback();
       recorder=await createRecorder();trackRecordingClocks(true);
-      recordTargetPartId=p.id;recordStartedFromVox=fromVox;recordedSec=0;recordOpenedAtPerf=null;
+      recordTargetPartId=p.id;recordStartedFromVox=fromVox;recordedSec=0;recordOpenedAtPerf=null;recordBleedStarted=false;bleedTap=null;
       // The vocal part's backing choices become a playback scope. Nothing in the
       // parts or the drum settings changes, so autosave cannot store them.
       const backingGain=Math.max(0,Math.min(1,Number(p.backingVolume??.8)));
@@ -1407,7 +1512,7 @@
     const wasVox=recordStartedFromVox,insertBeat=recordInsertBeat,rec=recorder;
     // Everything sung up to the beat being heard now is part of the take.
     const stopAt=recordingPaused?micCtx.currentTime:micTimeSungNow();
-    stopCaptureClock();
+    stopCaptureClock();const bleed=stopBleedTap();bleedTap=null;
     recording=false;recordingPaused=false;recordingResuming=false;clearInterval(recordTimer);recordTimer=null;recorder=null;recordScope=null;
     if($('vocalRecordBtn')){$('vocalRecordBtn').classList.remove('recording');$('vocalRecordBtn').disabled=false;}
     if($('vocalStopBtn'))$('vocalStopBtn').disabled=true;
@@ -1418,6 +1523,7 @@
     try{
       if(duration<.25){core.status('Recording was too short.');return;}
       const blob=floatToWav(chunks,rate),id=uid(),take={id,name:`Take ${p.recordings.length+1}`,createdAt:new Date().toISOString(),duration,sampleRate:rate,size:blob.size,recordedAtBeat:insertBeat};
+      const bleedSamples=bleed?concatChunks(chunks,Math.round(rate*BLEED_MAX_SEC)):null;
       chunks=null;
       // The take joins the part even if this device refuses to store it: it is
       // then kept in memory and storing is retried (storeTakeAudio).
@@ -1427,6 +1533,7 @@
       const ev=placeRecordedTake(p,take);
       if(wasVox){voxSelections=[{partId:p.id,eventId:ev.id}];voxSelected=voxSelections[0];voxTargetPartId=p.id;voxInstrumentSelections=[];voxInstrumentSelection=null;}
       markPartsDirty();core.scheduleAutoSave();await renderVocalTakes(p);
+      if(bleed)checkTakeForBleed(p,take,bleedSamples,rate,bleed).catch(err=>console.warn('Bleed check failed',err));
       if(voxBoxOpen){renderVoxBox();updateVoxPlayhead(insertBeat,true);voxStatus(`${take.name} recorded onto ${p.name} at beat ${insertBeat.toFixed(2)}.`);}
       if(core.loggedIn&&core.currentProjectId){try{if($('vocalSpeechStatus'))$('vocalSpeechStatus').textContent='Uploading and transcribing new take…';await uploadTakeToCloud(take,blob,core.currentProjectId);await transcribeTake(p,take,{quiet:true});core.status(`Saved ${take.name} to cloud and transcribed it.`);}catch(te){console.warn('Automatic cloud transcription pending',te);if($('vocalSpeechStatus'))$('vocalSpeechStatus').textContent=`Take is safe. ${te.message||'Tap Transcribe active take after saving.'}`;core.status(`Saved ${take.name}. Cloud transcription can be retried with Transcribe active take.`);}}else if(stored){if($('vocalSpeechStatus'))$('vocalSpeechStatus').textContent='Take is safe. Save/sign in, then tap Transcribe active take.';core.status(core.loggedIn?`Saved ${take.name} locally. Save the project to enable cloud transcription.`:`Saved ${take.name} locally. Sign in and save to use cloud transcription.`);}
     }catch(e){console.error(e);core.status(`The take was recorded, but saving it failed: ${e.message||e}`);}
@@ -1443,7 +1550,7 @@
       // The take pauses at the beat being heard now; resuming restarts the
       // backing on that beat and opens the gate where it is sung.
       recordResumeBeat=currentCycleBeat()??recordInsertBeat+recordedSeconds()*songBpm()/60;
-      recorder.close(micTimeSungNow());stopCaptureClock();
+      recorder.close(micTimeSungNow());stopCaptureClock();stopBleedTap();
       recordingPaused=true;
       if(recordStartedFromVox)updateVoxPlayhead(recordResumeBeat,false);
       stopPlayback();
@@ -1813,7 +1920,7 @@
       });
     }
     if(audioCtx.state==='suspended')audioCtx.resume().catch(()=>{});
-    if(!mixInput){const out=createMixOutput(audioCtx,window.CRPAudio?.master?.());mixInput=out.input;songFx=out.songFx;vocalMixInput=out.vocal;vocalSongFx=out.vocalSongFx;}
+    if(!mixInput){const out=createMixOutput(audioCtx,window.CRPAudio?.master?.());mixInput=out.input;songFx=out.songFx;vocalMixInput=out.vocal;vocalSongFx=out.vocalSongFx;liveMaster=out.master;}
     return audioCtx;
   }
   // The loudness stage everything ends in: the suite master on the live context,
@@ -1855,7 +1962,7 @@
     if(sfx)sfx.set(songFxSettings,{bpm:songBpm(),immediate:true});
     input.connect(sfx?sfx.input:(tail||master));
     const vocal=createVocalPath(ctx,master,vocalTail);
-    return {input,songFx:sfx,sum:sfx?sfx.input:input,vocal:vocal.input,vocalSongFx:vocal.songFx};
+    return {input,songFx:sfx,sum:sfx?sfx.input:input,vocal:vocal.input,vocalSongFx:vocal.songFx,master};
   }
   // Where track chains and drums join the mix (live).
   function mixSum(){ensureAudio();return songFx?songFx.input:mixInput;}
@@ -4401,6 +4508,7 @@
     }
     if($('voxPauseTransportBtn'))$('voxPauseTransportBtn').onclick=voxTransportPause;
     if($('voxRecordTransportBtn'))$('voxRecordTransportBtn').onclick=voxTransportRecord;
+    if($('voxHeadphonesBtn'))$('voxHeadphonesBtn').onclick=()=>{if(!recording)setNoHeadphonesMode(!noHeadphonesMode());};
     if($('voxAutoScrollBtn'))$('voxAutoScrollBtn').onclick=()=>setVoxAutoScroll(!voxAutoScroll);
     if($('voxLyricsTransportBtn'))$('voxLyricsTransportBtn').onclick=openLyricsOverlay;
     wireVoxTransportDrag();wireVoxPlayheadDrag();wireVoxSongLocatorDrag('voxSongStartLocator','start');wireVoxSongLocatorDrag('voxSongEndLocator','end');
@@ -4485,6 +4593,8 @@
     $('leadClearBar').onclick=clearLeadBars;
     $('leadVolume').oninput=e=>{const p=active();if(p?.type!=='lead')return;p.volume=+e.target.value/100;$('leadVolumeValue').textContent=`${e.target.value}%`;updatePartMiniVolume(p);syncPartVolumeControls(p,e.target.value);if((playing||starting)&&partBuses.has(p.id))busFor(p,outputSoundFor(p));core.scheduleAutoSave();};
     $('vocalVolume').oninput=e=>{const p=active();if(p?.type!=='vocal')return;p.volume=+e.target.value/100;$('vocalVolumeValue').textContent=`${e.target.value}%`;applyVocalFxLive(p);updatePartMiniVolume(p);syncPartVolumeControls(p,e.target.value);core.scheduleAutoSave();};
+    if($('vocalNoHeadphones'))$('vocalNoHeadphones').onchange=e=>{if(recording){e.target.checked=noHeadphonesMode();return;}setNoHeadphonesMode(!!e.target.checked);};
+    paintNoHeadphones();
     $('vocalArmMic').onclick=async()=>{if(recording)return;if(micStream?.active){await disableMic();core.status('Mic test off.');return;}try{await ensureMic();core.status('Mic test on. Aim for strong level without living at the far right of the meter.');}catch(e){core.status(e.message||'Could not access microphone.');}};
     if($('vocalMasterPlayBtn'))$('vocalMasterPlayBtn').onclick=toggleVocalMasterPlayback;
     $('vocalRepeat').onchange=e=>{const p=active();if(p?.type!=='vocal')return;p.repeat=e.target.checked;core.scheduleAutoSave();};

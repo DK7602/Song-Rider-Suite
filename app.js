@@ -558,6 +558,7 @@
       for(const [node,cfg] of [[vGlue,GLUE],[vLimiter,LIMIT]])for(const k of Object.keys(cfg))node[k].value=cfg[k];
       vLowCut.connect(vDrive);vDrive.connect(vGlue);vGlue.connect(vLimiter);vLimiter.connect(trim);
       lowCut.vocalIn=vLowCut;
+      lowCut.output=clip; // what the speakers get (Baby DAW listens here for backing that leaks into the mic)
       return lowCut;
     }
     function master(){
