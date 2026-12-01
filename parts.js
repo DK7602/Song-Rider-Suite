@@ -1633,7 +1633,7 @@
         core.status(msg);if(wasVox)voxStatus(msg);if($('vocalSpeechStatus'))$('vocalSpeechStatus').textContent=msg;
         return;
       }
-      const blob=floatToWav(chunks,rate),id=uid(),take={id,name:`Take ${p.recordings.length+1}`,createdAt:new Date().toISOString(),duration,sampleRate:rate,size:blob.size,recordedAtBeat:insertBeat};
+      const blob=floatToWav(chunks,rate),id=uid(),take={id,name:`Take ${p.recordings.length+1}`,createdAt:new Date().toISOString(),duration,sampleRate:rate,size:blob.size,recordedAtBeat:insertBeat,...(salvaged?{timingApprox:true}:{})};
       const bleedSamples=bleed?concatChunks(chunks,Math.round(rate*BLEED_MAX_SEC)):null;
       chunks=null;
       // The take joins the part even if this device refuses to store it: it is
@@ -1648,7 +1648,6 @@
       if(voxBoxOpen){renderVoxBox();updateVoxPlayhead(insertBeat,true);voxStatus(`${take.name} recorded onto ${p.name} at beat ${insertBeat.toFixed(2)}.`);}
       // The take was rebuilt from what the mic sent (lining it up with the backing failed on this device).
       const salvageNote=salvaged?`${take.name} is saved. This device's timing could not be read, so it may sit a little early or late: listen, and drag the clip in Track Master if needed.`:'';
-      if(salvaged){take.timingApprox=true;markPartsDirty();}
       if(core.loggedIn&&core.currentProjectId){try{if($('vocalSpeechStatus'))$('vocalSpeechStatus').textContent='Uploading and transcribing new take…';await uploadTakeToCloud(take,blob,core.currentProjectId);await transcribeTake(p,take,{quiet:true});core.status(`Saved ${take.name} to cloud and transcribed it.`);}catch(te){console.warn('Automatic cloud transcription pending',te);if($('vocalSpeechStatus'))$('vocalSpeechStatus').textContent=`Take is safe. ${te.message||'Tap Transcribe active take after saving.'}`;core.status(`Saved ${take.name}. Cloud transcription can be retried with Transcribe active take.`);}}else if(stored){if($('vocalSpeechStatus'))$('vocalSpeechStatus').textContent='Take is safe. Save/sign in, then tap Transcribe active take.';core.status(core.loggedIn?`Saved ${take.name} locally. Save the project to enable cloud transcription.`:`Saved ${take.name} locally. Sign in and save to use cloud transcription.`);}
       if(salvageNote){core.status(salvageNote);if(voxBoxOpen)voxStatus(salvageNote);if($('vocalSpeechStatus'))$('vocalSpeechStatus').textContent=salvageNote;}
     }catch(e){console.error(e);core.status(`The take was recorded, but saving it failed: ${e.message||e}`);}
