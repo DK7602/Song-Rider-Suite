@@ -370,41 +370,48 @@ async function vocalLeavesMusicAlone(page) {
 }
 
 // Recorded without headphones, the backing gets into the mic: the take is flagged and the singer told.
-// A song of C and G on every beat (it repeats every second, so it does not matter when the fake mic starts).
-// First the normal fake vowel: no warning. Then a fake mic that also hears the exported backing: a warning.
+// First the normal fake vowel: no warning. Then a "mic" that hears what the app plays (its speaker output,
+// like a phone speaker next to the mic) plus a voice-like tone: a warning.
 async function songOfCG(page) {
   await page.evaluate(() => { const box = document.getElementById('bpmInput'); box.value = '120'; box.dispatchEvent(new Event('input', { bubbles: true })); box.dispatchEvent(new Event('change', { bubbles: true })); });
-  await setChords(page, Array.from({ length: 24 }, (_, i) => (i % 2 ? 'G' : 'C')), 1);
+  await setChords(page, Array.from({ length: 24 }, (_, i) => ['C', 'G', 'Am', 'F'][i % 4]), 1);
 }
-const BLEED_MIC = join(tmpdir(), `srs-bleed-mic-${process.pid}.wav`);
 async function noBleedWithoutBackingInMic(page) {
   await songOfCG(page);
   await addPart(page, 'vocal');
-  await recordTake(page, 4000); await page.waitForTimeout(1500);
+  await recordTake(page, 5000); await page.waitForTimeout(1500);
   const [v] = await vocalParts(page);
   assert.equal(v.recordings[0].backingInMic, undefined, 'a clean take is not flagged');
   assert.doesNotMatch(await page.textContent('#vocalSpeechStatus'), /backing got into the mic/);
-  // Keep the backing as the speakers would play it, for the next test's fake mic.
-  await page.evaluate(() => window.CRPParts.openAudioExport());
-  await page.evaluate(() => { for (const b of document.querySelectorAll('#audioExportModal [data-audio-part]')) { const t = window.CRPParts.capture().items.find(p => p.id === b.dataset.audioPart)?.type; b.checked = t !== 'vocal'; } const d = document.getElementById('audioExportDrums'); if (d) d.checked = false; });
-  const [download] = await Promise.all([page.waitForEvent('download', { timeout: 60000 }), tap(page, '#audioExportGo')]);
-  const wav = readFileSync(await download.path()), ch = wav.readUInt16LE(22), sr = wav.readUInt32LE(24), n = (wav.length - 44) / (2 * ch);
-  const voice = readFileSync(FAKE_MIC), vn = (voice.length - 44) / 2, out = Buffer.alloc(44 + n * 2);
-  voice.copy(out, 0, 0, 44); out.writeUInt32LE(36 + n * 2, 4); out.writeUInt32LE(sr, 24); out.writeUInt32LE(sr * 2, 28); out.writeUInt32LE(n * 2, 40);
-  for (let i = 0; i < n; i++) {
-    const back = wav.readInt16LE(44 + i * 2 * ch) / 32768, v = voice.readInt16LE(44 + (i % vn) * 2) / 32768;
-    out.writeInt16LE(Math.max(-32767, Math.min(32767, Math.round((v * .6 + back * .5) * 32767))), 44 + i * 2);
-  }
-  writeFileSync(BLEED_MIC, out);
 }
 async function bleedIsFlagged(page) {
   await songOfCG(page);
   await addPart(page, 'vocal');
-  await recordTake(page, 4000);
+  await page.evaluate(() => {
+    const ctx = window.CRPAudio.context(), dest = ctx.createMediaStreamDestination();
+    window.CRPAudio.master().output.connect(dest); // the speakers, into the "mic"
+    const voice = ctx.createOscillator(), g = ctx.createGain(); voice.type = 'sawtooth'; voice.frequency.value = 185; g.gain.value = .06; voice.connect(g).connect(dest); voice.start();
+    navigator.mediaDevices.getUserMedia = async () => dest.stream;
+  });
+  await recordTake(page, 5000);
   await page.waitForFunction(() => /backing got into the mic/.test(document.getElementById('vocalSpeechStatus')?.textContent || ''), null, { timeout: 8000 });
   const [v] = await vocalParts(page);
   assert.equal(v.recordings[0].backingInMic, true, 'the take is flagged');
+  assert.match(await page.textContent('#vocalSpeechStatus'), /is saved, but the backing got into the mic/);
   assert.match(await page.textContent('#vocalTakes, .vocal-takes, body'), /Backing in mic/);
+}
+// No-headphones mode with Chrome's beeping test mic (a tone right on the backing's G): every take is saved and
+// none is flagged. (A steady tone in tune with a backing note used to look like backing in the mic, and the
+// warning read as if the take had failed.)
+async function noFalseBleedWarning(page) {
+  await setChords(page, ['C', 'F', 'G', 'C']);
+  await addPart(page, 'vocal');
+  await page.evaluate(() => { const b = document.getElementById('vocalNoHeadphones'); b.checked = true; b.dispatchEvent(new Event('change', { bubbles: true })); });
+  for (let i = 0; i < 3; i++) { await recordTake(page, 4500); await page.waitForTimeout(1200); }
+  const [v] = await vocalParts(page);
+  assert.equal(v.recordings.length, 3, 'all three takes saved');
+  assert.deepEqual(v.recordings.map(r => !!r.backingInMic), [false, false, false], 'no take flagged');
+  assert.doesNotMatch(await page.textContent('#vocalSpeechStatus'), /backing got into the mic/);
 }
 // No-headphones mode asks the browser for echo cancellation; the Mic panel box and Track Master's 🎧 agree.
 async function noHeadphonesMode(page) {
@@ -443,10 +450,11 @@ try {
   await test('desktop: computer mics: plainer settings, the mic\'s own rate, released after the take, a blocked mic explained', () => withPage(DESKTOP, computerMicProblems));
   await test('desktop: No-headphones mode turns on echo cancellation (Mic panel and Track Master agree)', () => withPage(DESKTOP, noHeadphonesMode));
   await test('desktop: a take without backing in the mic is not flagged', () => withPage(DESKTOP, noBleedWithoutBackingInMic));
+  await test('desktop: a take with the backing in the mic is flagged and the singer is told', () => withPage(DESKTOP, bleedIsFlagged));
   {
-    const bleedBrowser = await chromium.launch({ args: ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream', `--use-file-for-fake-audio-capture=${BLEED_MIC}`, '--autoplay-policy=no-user-gesture-required'] });
-    try { await test('desktop: a take with the backing in the mic is flagged and the singer is told', () => withPage(DESKTOP, bleedIsFlagged, bleedBrowser)); }
-    finally { await bleedBrowser.close(); }
+    const beepBrowser = await chromium.launch({ args: ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream', '--autoplay-policy=no-user-gesture-required'] });
+    try { await test('desktop: No-headphones mode, beeping test mic: every take saved, none flagged', () => withPage(DESKTOP, noFalseBleedWarning, beepBrowser)); }
+    finally { await beepBrowser.close(); }
   }
 } finally { await browser.close(); }
 console.log(`\n${passes} passed, ${failures} failed`);

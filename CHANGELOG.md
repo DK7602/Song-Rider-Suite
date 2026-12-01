@@ -53,6 +53,15 @@
 - The sounds are served by the app itself and kept on the device after first use, so they load faster
   and work offline. The old General MIDI sounds remain as an automatic backup.
 
+### Vocals: no false "backing in the mic" warnings; clearer message
+Recording in No-headphones mode saved the take but could warn that the backing got into the mic when it had
+not, and the warning ("Re-record…") read as if the take had failed. A steady tone in tune with a backing note
+(a held note, Chrome's test-mic beep on the song's G) could look like backing in the mic. The check now also
+requires the backing to be there in the take's quiet stretches (its pauses: measured -4 dB with backing in the
+mic, -30 dB on a clean take, -60 dB for the test beep) and only looks at delays a speaker can make. The
+message starts with "Take N is saved", and in No-headphones mode suggests turning the backing down instead
+of turning on the mode that is already on.
+
 ### Chord Rider Pro: no blank space under a short line on phones
 On phones the lines are a swipe carousel, which was as tall as its longest line: a 4-chord line next to an
 8-chord line showed about a screen of blank space before "Line 1 / 4". The carousel now takes the height of

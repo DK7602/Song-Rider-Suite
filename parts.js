@@ -1395,11 +1395,38 @@
   // ---- Backing in the mic (recorded without headphones) ----
   // While a take records over backing, what the speakers play (the master's output) is captured too. After
   // the take, the two are compared with GCC-PHAT: the backing's own waveform, delayed by the trip from the
-  // speakers to the mic, shows as one sharp peak. A voice that only follows the beat does not. Calibration:
-  // clean takes score about 6–8 (rapping on the beat, a sung vowel), up to about 14 for a steady sung note
-  // over chords that contain it; backing 10 dB under the voice about 34, a speaker next to the mic 40+.
-  // 20 keeps clean takes clear and catches backing loud enough to hear in the take.
-  const BLEED_RATE=8000,BLEED_MAX_SEC=30,BLEED_SCORE=20;
+  // speakers to the mic, shows as one sharp peak, at the same delay all through the take. A chance match
+  // (a steady note in tune with the piano, a beeping test mic, rapping on the beat) can peak too, so a take
+  // is flagged only when ALL of these hold (a false warning is worse than a missed faint one):
+  //  1. the whole take scores 12+ and both halves 6+ at that same delay (±1 sample at 8 kHz);
+  //  2. the delay is one a speaker can make: -150 to +400 ms after latency compensation (a Bluetooth speaker's
+  //     unreported delay, a calibration offset); only those delays are searched;
+  //  3. in the take's quiet stretches (its pauses) the backing is clearly there: at that delay it explains
+  //     at least -8 dB of their sound (coherence over 64 ms segments, bias-corrected). A voice or a beep
+  //     that only matches the backing while it sounds explains nothing once it stops.
+  // Check 3 is what separates them (measured: backing in the mic -4 dB, clean takes -30 dB, a beeping test mic
+  // -60 dB); 1 and 2 find the delay. Aimed at a phone or laptop speaker playing into the mic. Takes under
+  // 3 s are not checked.
+  const BLEED_RATE=8000,BLEED_MAX_SEC=30,BLEED_SCORE=12,BLEED_HALF_SCORE=6,BLEED_MIN_SEC=3,BLEED_QUIET_DB=-8,BLEED_LAG_MIN=-.15,BLEED_LAG_MAX=.4;
+  // Share of the quietest 30% of the take (where the backing plays) that the backing explains at `lag` samples.
+  function quietBleedShare(t,b,lag,seg=512){
+    const hop=seg>>1,w=new Float64Array(seg);for(let i=0;i<seg;i++)w[i]=.5-.5*Math.cos(2*Math.PI*i/seg);
+    const starts=[];for(let s0=Math.max(0,lag);s0+seg<=t.length&&s0-lag+seg<=b.length;s0+=hop)if(s0-lag>=0)starts.push(s0);
+    const energyOf=(x,o)=>{let e=0;for(let i=0;i<seg;i++)e+=x[o+i]**2;return e;};
+    const te=starts.map(s0=>energyOf(t,s0)),be=starts.map(s0=>energyOf(b,s0-lag)),bMed=[...be].sort((a,c)=>a-c)[be.length>>1]||0;
+    const order=starts.map((_,i)=>i).sort((a,c)=>te[a]-te[c]),pick=order.slice(0,Math.floor(order.length*.3)).filter(i=>be[i]>=bMed*.25);
+    const K=pick.length;if(K<12)return 0;
+    const bins=seg/2,Stt=new Float64Array(bins),Sbb=new Float64Array(bins),Sr=new Float64Array(bins),Si=new Float64Array(bins);
+    const r1=new Float64Array(seg),i1=new Float64Array(seg),r2=new Float64Array(seg),i2=new Float64Array(seg);
+    for(const idx of pick){
+      const s0=starts[idx];for(let i=0;i<seg;i++){r1[i]=t[s0+i]*w[i];i1[i]=0;r2[i]=b[s0-lag+i]*w[i];i2[i]=0;}
+      fftInPlace(r1,i1,false);fftInPlace(r2,i2,false);
+      for(let k=0;k<bins;k++){Stt[k]+=r1[k]**2+i1[k]**2;Sbb[k]+=r2[k]**2+i2[k]**2;Sr[k]+=r1[k]*r2[k]+i1[k]*i2[k];Si[k]+=i1[k]*r2[k]-r1[k]*i2[k];}
+    }
+    const lo=Math.ceil(150/BLEED_RATE*seg),hi=Math.floor(3500/BLEED_RATE*seg);let num=0,den=0;
+    for(let k=lo;k<=hi;k++){if(Sbb[k]<=1e-12||Stt[k]<=1e-12)continue;const g2=(Sr[k]**2+Si[k]**2)/(Stt[k]*Sbb[k]);num+=Math.max(0,(g2-1/K)/(1-1/K))*Stt[k];den+=Stt[k];}
+    return den?num/den:0;
+  }
   let bleedTap=null;
   async function startBleedTap(atAudioTime){
     stopBleedTap();
@@ -1442,9 +1469,10 @@
     }
     if(inverse)for(let i=0;i<n;i++){re[i]/=n;im[i]/=n;}
   }
-  // {score, lagSec}: the PHAT correlation peak (voice band, -0.3 to +1 s) over the spread of the other lags.
+  // {score, lagSec}: the PHAT correlation peak (voice band, at the delays a speaker can make) over the spread
+  // of the correlation at the other delays.
   function bleedScore(take,backing,rate){
-    const L=Math.min(take.length,backing.length);if(L<rate*2)return {score:0,lagSec:0};
+    const L=Math.min(take.length,backing.length);if(L<rate)return {score:0,lagSec:0};
     let N=1;while(N<2*L)N<<=1;
     const tr=new Float64Array(N),ti=new Float64Array(N),br=new Float64Array(N),bi=new Float64Array(N);
     for(let i=0;i<L;i++){tr[i]=take[i];br[i]=backing[i];}
@@ -1456,22 +1484,30 @@
       tr[k]=r;ti[k]=im;
     }
     fftInPlace(tr,ti,true);
-    const a=Math.round(-.3*rate),b=Math.round(1*rate),val=l=>tr[(l+N)%N];
+    const a=Math.round(BLEED_LAG_MIN*rate),b=Math.round(BLEED_LAG_MAX*rate),val=l=>tr[(l+N)%N];
     let best=-Infinity,bestLag=0;for(let l=a;l<=b;l++){const v=val(l);if(v>best){best=v;bestLag=l;}}
     let s=0,c=0;for(let l=a;l<=b;l++){if(Math.abs(l-bestLag)<=8)continue;s+=val(l)**2;c++;}
     return {score:c&&s>0?best/Math.sqrt(s/c):0,lagSec:bestLag/rate};
   }
   async function checkTakeForBleed(p,take,takeSamples,takeRate,tap){
-    if(!tap||!takeSamples?.length||tap.frames<tap.rate*2)return;
+    if(!tap||!takeSamples?.length||tap.frames<tap.rate*BLEED_MIN_SEC)return;
     await delay(30);
     const backing=concatChunks(tap.chunks,tap.frames);tap.chunks=null;
-    const n=Math.min(takeSamples.length/takeRate,backing.length/tap.rate);if(n<2)return;
+    const n=Math.min(takeSamples.length/takeRate,backing.length/tap.rate);if(n<BLEED_MIN_SEC)return;
     const t8=downsampleTo(takeSamples.subarray(0,Math.floor(n*takeRate)),takeRate,BLEED_RATE),b8=downsampleTo(backing.subarray(0,Math.floor(n*tap.rate)),tap.rate,BLEED_RATE);
     let bRms=0;for(const v of b8)bRms+=v*v;if(Math.sqrt(bRms/b8.length)<1e-4)return; // the backing was silent
     const r=bleedScore(t8,b8,BLEED_RATE);
     if(r.score<BLEED_SCORE)return;
+    const h=Math.floor(Math.min(t8.length,b8.length)/2),first=bleedScore(t8.subarray(0,h),b8.subarray(0,h),BLEED_RATE),second=bleedScore(t8.subarray(h,2*h),b8.subarray(h,2*h),BLEED_RATE);
+    const sameDelay=x=>Math.abs(x.lagSec-r.lagSec)*BLEED_RATE<=1&&x.score>=BLEED_HALF_SCORE;
+    if(!sameDelay(first)||!sameDelay(second))return;
+    const quiet=quietBleedShare(t8,b8,Math.round(r.lagSec*BLEED_RATE));
+    if(!(quiet>0)||10*Math.log10(quiet)<BLEED_QUIET_DB)return;
     take.backingInMic=true;markPartsDirty();core.scheduleAutoSave();
-    const msg=`${take.name}: the backing got into the mic (no headphones?). It plays along with your voice and blurs the music, and Auto-Tune bends it. Re-record with headphones, or turn on No-headphones mode (🎧 Headphones in Track Master's toolbar, or under 🎙 Mic).`;
+    const advice=noHeadphonesMode()
+      ?'Echo cancellation could not take all of it out on this device: turn the backing down (Backing while recording → Playback level) or use headphones.'
+      :'Use headphones, or turn on No-headphones mode (🎧 Headphones in Track Master\'s toolbar, or under 🎙 Mic).';
+    const msg=`${take.name} is saved, but the backing got into the mic: it plays along with your voice and blurs the music, and Auto-Tune bends it. ${advice}`;
     core.status(msg);if(voxBoxOpen)voxStatus(msg);if($('vocalSpeechStatus'))$('vocalSpeechStatus').textContent=msg;
     try{await renderVocalTakes(p);}catch{}
   }
