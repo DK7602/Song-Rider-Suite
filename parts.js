@@ -120,7 +120,7 @@
   let songFxSettings=normalizeSongFxSettings(null),drumsFxSettings=normalizeDrumsFx(null);
   let voxLastHarmonyBeatKey='';
   let liveEditTimer=null,bpmRestartTimer=null,mediaPositionTimer=null,mediaKeepAlive=null,mediaKeepAliveUrl='',mediaPausedBeat=0,mediaActionsInstalled=false;
-  let audioCtx=null, mixInput=null, songFx=null, auditionFx=null, cycleTimer=null;
+  let audioCtx=null, mixInput=null, songFx=null, auditionFx=null, cycleTimer=null, vocalMixInput=null, vocalSongFx=null;
   // Per-playback graph (dropped by silenceScheduledAudio): part players/buses,
   // live voices and clip sources, vocal FX chains, music FX chains (part track FX,
   // clip FX chains, the drums' chains) and the queued windows.
@@ -568,7 +568,7 @@
     if(!ctx?.audioWorklet||typeof AudioWorkletNode==='undefined')return Promise.resolve(false);
     let promise=vocalWorkletLoads.get(ctx);
     if(!promise){
-      promise=ctx.audioWorklet.addModule('./vocal-autotune-worklet.js?v=3.5.0').then(()=>{vocalWorkletReady.add(ctx);return true;},err=>{console.warn('Vocal worklet unavailable',err);return false;});
+      promise=ctx.audioWorklet.addModule('./vocal-autotune-worklet.js?v=3.5.1').then(()=>{vocalWorkletReady.add(ctx);return true;},err=>{console.warn('Vocal worklet unavailable',err);return false;});
       vocalWorkletLoads.set(ctx,promise);
     }
     return promise;
@@ -1485,7 +1485,7 @@
     const buffer=await vocalBufferForTake(take.id,p.id);if(!buffer){core.status('This take audio is not available on this device or cloud.');return;}
     const ctx=ensureAudio();if(ctx.state==='suspended')await ctx.resume().catch(()=>{});
     const fx=normalizeVocalFx(p.fx);if(fx.autotune>0)await ensureVocalWorklet(ctx);
-    const chain=buildVocalChain(ctx,mixInput,fx),source=ctx.createBufferSource();
+    const chain=buildVocalChain(ctx,vocalMixInput||mixInput,fx),source=ctx.createBufferSource();
     setVocalChainLevel(chain,p.volume*vocalTakeTrim(buffer),true);source.buffer=buffer;source.connect(chain.input);source.start();
     currentPreview={source,chain};
     source.onended=()=>{if(currentPreview?.source===source)stopPreview();};
@@ -1813,7 +1813,7 @@
       });
     }
     if(audioCtx.state==='suspended')audioCtx.resume().catch(()=>{});
-    if(!mixInput){const out=createMixOutput(audioCtx,window.CRPAudio?.master?.());mixInput=out.input;songFx=out.songFx;}
+    if(!mixInput){const out=createMixOutput(audioCtx,window.CRPAudio?.master?.());mixInput=out.input;songFx=out.songFx;vocalMixInput=out.vocal;vocalSongFx=out.vocalSongFx;}
     return audioCtx;
   }
   // The loudness stage everything ends in: the suite master on the live context,
@@ -1833,14 +1833,29 @@
   // {input: the headroom trim vocals play into, songFx, sum: where track chains
   // and drums join the song FX}. `tail` (export: the song-end fade) sits between
   // the song FX and the master.
-  function createMixOutput(ctx,sharedMaster=null,tail=null){
+  // Vocals have their own way into the master: the same song effects (a second copy, kept in step), then the
+  // master's vocal loudness stage (master.vocalIn: the same drive, glue and limiter as the music, but its own).
+  // Through the shared stage even a quiet voice turned the instruments down and up with every syllable (the
+  // piano pumped and distorted while a vocal played).
+  function createVocalPath(ctx,master,vocalTail){
+    const input=ctx.createGain();input.gain.value=MIX_HEADROOM;
+    const dest=master.vocalIn;
+    if(!dest||!MFX){input.connect(master);return {input,songFx:null};}
+    if(vocalTail)vocalTail.connect(dest);
+    const sfx=MFX.createSongFx(ctx,vocalTail||dest,{level:MFX.LEVELS.song});
+    sfx.set(songFxSettings,{bpm:songBpm(),immediate:true});
+    input.connect(sfx.input);
+    return {input,songFx:sfx};
+  }
+  function createMixOutput(ctx,sharedMaster=null,tail=null,vocalTail=null){
     const master=masterStage(ctx,sharedMaster);
     if(tail)tail.connect(master);
     const input=ctx.createGain();input.gain.value=MIX_HEADROOM;
     const sfx=MFX?MFX.createSongFx(ctx,tail||master,{level:MFX.LEVELS.song}):null;
     if(sfx)sfx.set(songFxSettings,{bpm:songBpm(),immediate:true});
     input.connect(sfx?sfx.input:(tail||master));
-    return {input,songFx:sfx,sum:sfx?sfx.input:input};
+    const vocal=createVocalPath(ctx,master,vocalTail);
+    return {input,songFx:sfx,sum:sfx?sfx.input:input,vocal:vocal.input,vocalSongFx:vocal.songFx};
   }
   // Where track chains and drums join the mix (live).
   function mixSum(){ensureAudio();return songFx?songFx.input:mixInput;}
@@ -1980,7 +1995,7 @@
     rekeyChains([...drumChains.values()].filter(c=>c.mapKey!=='track'),used,(c,fxKey)=>{drumChains.delete(c.mapKey);c.fxKey=fxKey;c.mapKey=`region|${fxKey}`;drumChains.set(c.mapKey,c);});
     for(const c of drumChains.values())if(c.mapKey!=='track')c.set(drumChainSettings(JSON.parse(c.fxKey)));
   }
-  function applySongFxLive(){songFx?.set(songFxSettings,{bpm:songBpm()});}
+  function applySongFxLive(){songFx?.set(songFxSettings,{bpm:songBpm()});vocalSongFx?.set(songFxSettings,{bpm:songBpm()});}
   // Chord Rider's own taps (app.js) go through the loaded chord part's track FX
   // and the song FX. This chain lasts as long as the context and never ducks.
   function auditionDestination(ctx){
@@ -2316,7 +2331,7 @@
   function liveVocalChain(p,e){
     const key=vocalChainKey(p,e);let entry=vocalChains.get(key);
     if(!entry){
-      const chain=buildVocalChain(audioCtx,mixInput,effectiveVocalFx(p,e));
+      const chain=buildVocalChain(audioCtx,vocalMixInput||mixInput,effectiveVocalFx(p,e));
       setVocalChainLevel(chain,vocalPartLevel(p),true);setVocalChainDuck(chain,songFx,vocalDucks(p));
       entry={key,chain,partId:String(p.id),eventId:e?.fx?String(e.id):null};vocalChains.set(key,entry);
     }
@@ -2730,8 +2745,8 @@
     const ctx=new OfflineCtx(2,Math.ceil((songSec+tailSec)*sampleRate),sampleRate);
     // The same graph as playback, built on the offline context with every
     // setting in place: track/clip/drum chains → song FX → song-end fade → master.
-    const out=ctx.createGain(),mix=createMixOutput(ctx,null,out),sfx=mix.songFx;
-    if(customEnd){out.gain.setValueAtTime(1,Math.max(0,songSec-.045));out.gain.linearRampToValueAtTime(0,songSec);}
+    const out=ctx.createGain(),vocalOut=ctx.createGain(),mix=createMixOutput(ctx,null,out,vocalOut),sfx=mix.songFx;
+    if(customEnd)for(const g of [out,vocalOut]){g.gain.setValueAtTime(1,Math.max(0,songSec-.045));g.gain.linearRampToValueAtTime(0,songSec);}
     const win={startTime:0,endTime:songSec,fromBeat:start,toBeat:end,endBeat:end,beatSec,includeRunning:true};
     onProgress('Loading sounds…');
     const play=(player,note,at,opts)=>{try{player.play(note,at,opts);}catch{}};
@@ -2756,7 +2771,7 @@
       await ensureVocalWorklet(ctx);await Promise.all(vocals.map(preloadVocalBuffers));
       const chains=new Map(),chainFor=(p,e)=>{
         const key=vocalChainKey(p,e);
-        if(!chains.has(key)){const chain=buildVocalChain(ctx,mix.input,effectiveVocalFx(p,e));setVocalChainLevel(chain,p.volume,true);setVocalChainDuck(chain,sfx,vocalDucks(p));chains.set(key,{key,chain});}
+        if(!chains.has(key)){const chain=buildVocalChain(ctx,mix.vocal||mix.input,effectiveVocalFx(p,e));setVocalChainLevel(chain,p.volume,true);setVocalChainDuck(chain,sfx,vocalDucks(p));chains.set(key,{key,chain});}
         return chains.get(key);
       };
       for(const p of vocals)scheduleVocalClips(ctx,p,win,{chainFor,bufferFor:e=>vocalBuffers.get(String(e.takeId))});

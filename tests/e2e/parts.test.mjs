@@ -332,6 +332,43 @@ async function computerMicProblems(page) {
   assert.equal(await page.evaluate(() => window.CRPParts.isRecording()), false);
 }
 
+// A vocal must not change the music: with the vocal playing, the exported chords are exactly the chords
+// exported alone (same level, nothing added). Through the shared master compressor and limiter a vocal
+// turned the piano down and up with every syllable and distorted it (about 2-4 dB and 5% even for a quiet
+// rapped vocal with Auto-Tune).
+async function vocalLeavesMusicAlone(page) {
+  await setChords(page, ['Am', 'F', 'C', 'G']);
+  await addPart(page, 'vocal');
+  await recordTake(page, 2500);
+  await page.evaluate(() => { const s = document.getElementById('vocalFxAutotune'); s.value = '100'; s.dispatchEvent(new Event('input', { bubbles: true })); s.dispatchEvent(new Event('change', { bubbles: true })); });
+  const exportParts = async (chords, vocal) => {
+    await page.evaluate(() => window.CRPParts.openAudioExport());
+    await page.evaluate(([c, v]) => { for (const b of document.querySelectorAll('#audioExportModal [data-audio-part]')) { const t = window.CRPParts.capture().items.find(p => p.id === b.dataset.audioPart)?.type; b.checked = t === 'vocal' ? v : c; } const d = document.getElementById('audioExportDrums'); if (d) d.checked = false; }, [chords, vocal]);
+    const [download] = await Promise.all([page.waitForEvent('download', { timeout: 60000 }), tap(page, '#audioExportGo')]);
+    const wav = readFileSync(await download.path()), ch = wav.readUInt16LE(22), n = (wav.length - 44) / (2 * ch), x = new Float64Array(n);
+    for (let i = 0; i < n; i++) x[i] = wav.readInt16LE(44 + i * 2 * ch) / 32768;
+    return { x, sr: wav.readUInt32LE(24) };
+  };
+  const A = await exportParts(true, false), B = await exportParts(false, true), C = await exportParts(true, true);
+  const n = Math.min(A.x.length, B.x.length, C.x.length), blk = Math.round(A.sr * .05), gains = [];
+  let left = 0, pianoE = 0;
+  for (let s0 = 0; s0 + blk <= n; s0 += blk) {
+    let aa = 0, bb = 0, ab = 0, ca = 0, cb = 0;
+    for (let i = s0; i < s0 + blk; i++) { aa += A.x[i] ** 2; bb += B.x[i] ** 2; ab += A.x[i] * B.x[i]; ca += C.x[i] * A.x[i]; cb += C.x[i] * B.x[i]; }
+    if (bb / blk < 1e-5 || aa / blk < 1e-6) continue; // blocks where both sound
+    const det = aa * bb - ab * ab, g = (ca * bb - cb * ab) / det, h = (cb * aa - ca * ab) / det;
+    gains.push(20 * Math.log10(g));
+    for (let i = s0; i < s0 + blk; i++) left += (C.x[i] - g * A.x[i] - h * B.x[i]) ** 2;
+    pianoE += aa;
+  }
+  assert.ok(gains.length > 10, `the vocal and chords overlap (${gains.length} blocks)`);
+  gains.sort((a, b) => a - b);
+  const worst = Math.max(Math.abs(gains[0]), Math.abs(gains[gains.length - 1]));
+  assert.ok(worst < 0.3, `the chords' level moves ${worst.toFixed(2)} dB while the vocal plays`);
+  const leftDb = 10 * Math.log10(left / pianoE);
+  assert.ok(leftDb < -45, `something besides the chords and the vocal is in the mix: ${leftDb.toFixed(1)} dB re the chords`);
+}
+
 browser = await chromium.launch({ args: ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream', `--use-file-for-fake-audio-capture=${FAKE_MIC}`, '--autoplay-policy=no-user-gesture-required'] });
 console.log(`Baby DAW / Track Master e2e tests against ${BASE}`);
 try {
@@ -345,6 +382,7 @@ try {
   await test('phone: offline WAV export has the song-range length', () => withPage(PHONE, offlineExportLength));
   await test('desktop: Auto-Tune is applied in the exported WAV (a sharp vocal lands on the note)', () => withPage(DESKTOP, autotuneInExport));
   await test('desktop: a hot take plays at the vocal chain\'s level (instruments do not pump or distort)', () => withPage(DESKTOP, hotTakeIsLevelMatched));
+  await test('desktop: a vocal with Auto-Tune leaves the chords exactly as they are (no ducking, no distortion)', () => withPage(DESKTOP, vocalLeavesMusicAlone));
   await test('desktop: computer mics: plainer settings, the mic\'s own rate, released after the take, a blocked mic explained', () => withPage(DESKTOP, computerMicProblems));
 } finally { await browser.close(); }
 console.log(`\n${passes} passed, ${failures} failed`);

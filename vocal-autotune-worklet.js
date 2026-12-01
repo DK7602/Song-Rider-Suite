@@ -106,9 +106,12 @@ class CRPVocalAutotuneProcessor extends AudioWorkletProcessor {
     return n&1?this.sorted[m]:(this.sorted[m-1]+this.sorted[m])*.5;
   }
 
-  // YIN over the most recent frame of channel 0. Sets this.pitchFreq (0 = none).
-  detectPitch(buf){
-    this.pitchFreq=0;
+  // YIN over the most recent frame of channel 0, in three parts so no render quantum carries the whole cost
+  // (one quantum doing all of it every 512 frames could miss its deadline on a slower computer, and then
+  // everything playing crackled): detectBegin copies the frame, detectStep runs a share of the lags each
+  // quantum, detectEnd picks the pitch. Sets this.pitchFreq (0 = none).
+  detectBegin(buf){
+    this.pitchFreq=0;this.detPending=false;
     const N=this.analysisSize,ds=this.downsample,sr=sampleRate/ds;
     const start=this.writeIndex-this.frameSize;
     let mean=0;
@@ -126,20 +129,31 @@ class CRPVocalAutotuneProcessor extends AudioWorkletProcessor {
       this.analysis[i]=v;
       power+=v*v;
     }
-    if(Math.sqrt(power/N)<0.006)return;
-
-    const minLag=Math.max(2,Math.floor(sr/1400)); // up to ~F6 (soprano top)
-    const maxLag=Math.min(this.diff.length-2,Math.floor(sr/65),Math.floor(N/2)-2);
+    if(Math.sqrt(power/N)<0.006)return false;
+    this.detMinLag=Math.max(2,Math.floor(sr/1400)); // up to ~F6 (soprano top)
+    this.detMaxLag=Math.min(this.diff.length-2,Math.floor(sr/65),Math.floor(N/2)-2);
     this.diff.fill(0);this.cmnd.fill(1);
-    for(let tau=1;tau<=maxLag;tau++){
+    this.detTau=1;this.detPending=true;
+    return true;
+  }
+  // Runs up to `lags` more lags; true when every lag is done.
+  detectStep(lags){
+    const N=this.analysisSize,a=this.analysis,maxLag=this.detMaxLag,end=Math.min(maxLag,this.detTau+lags-1);
+    for(let tau=this.detTau;tau<=end;tau++){
       let sum=0;
       const limit=N-tau;
       for(let i=0;i<limit;i++){
-        const d=this.analysis[i]-this.analysis[i+tau];
+        const d=a[i]-a[i+tau];
         sum+=d*d;
       }
       this.diff[tau]=sum;
     }
+    this.detTau=end+1;
+    return this.detTau>maxLag;
+  }
+  detectEnd(){
+    this.detPending=false;
+    const sr=sampleRate/this.downsample,minLag=this.detMinLag,maxLag=this.detMaxLag;
     let running=0;
     for(let tau=1;tau<=maxLag;tau++){
       running+=this.diff[tau];
@@ -268,6 +282,14 @@ class CRPVocalAutotuneProcessor extends AudioWorkletProcessor {
     if(!output?.length)return true;
     const frames=output[0].length,channels=Math.min(output.length,this.buffers.length);
     const strength=this.amount/100,tuning=strength>.0001&&this.allowedCount>0;
+    // A pending pitch analysis gets its share of lags this quantum, finishing before the next one starts.
+    if(this.detPending){
+      if(!tuning)this.detPending=false;
+      else{
+        const quanta=Math.max(1,Math.floor(this.detectEvery/frames)-1),share=Math.ceil(this.detMaxLag/quanta);
+        if(this.detectStep(share)){this.detectEnd();this.updateTarget();}
+      }
+    }
     const lastInput=input&&input.length?input.length-1:-1;
     if(tuning)this.engaged=true;
 
@@ -285,8 +307,8 @@ class CRPVocalAutotuneProcessor extends AudioWorkletProcessor {
         this.detectCounter++;
         if(this.detectCounter>=this.detectEvery){
           this.detectCounter=0;
-          this.detectPitch(this.buffers[0]);
-          this.updateTarget();
+          if(this.detPending){this.detectStep(Infinity);this.detectEnd();this.updateTarget();}
+          if(!this.detectBegin(this.buffers[0]))this.updateTarget();
         }
       }else{
         this.voiced=false;this.targetSemi=0;this.detectCounter=0;

@@ -53,6 +53,18 @@
 - The sounds are served by the app itself and kept on the device after first use, so they load faster
   and work offline. The old General MIDI sounds remain as an automatic backup.
 
+### Vocals no longer pump or distort the music (even quiet ones)
+The piano still distorted under a quiet, rapped vocal with Auto-Tune. Vocals and music shared the master's
+loudness stage (+14 dB drive, glue compressor, fast limiter), set for the quiet instrument samples; a vocal
+made it turn the music down and up with every syllable. Measured on a WAV export of piano chords with a
+-37 dBFS rapped vocal: the piano dipped about 2 dB (up to 4 dB) and picked up distortion 25 dB below it.
+- Vocals now have their own copy of that stage (same drive, glue and limiter) and their own copy of the song
+  effects, joining the music just before the final safety stage. Alone, a vocal sounds exactly as before;
+  the music is no longer touched by it (export test: the chords' level moves less than 0.3 dB with a vocal
+  playing; on the old routing it moved 9 dB). The two paths together stay under the final soft clipper.
+- Auto-Tune's pitch tracking is spread across the audio engine's time slices instead of landing in every
+  fourth one, so its peak cost per slice is about 35–40% lower, which makes crackles on slower computers less likely.
+
 ### Vocals: recording on a computer, and music that distorted under a vocal
 - **Music distorted while a vocal played.** A take recorded hot (typical of a computer mic with its boost on
   and no automatic gain) drove the master's compressor and limiter hard: with a vocal at -12 dBFS RMS the

@@ -549,6 +549,15 @@
       for(const [node,cfg] of [[glue,GLUE],[limiter,LIMIT]])for(const k of Object.keys(cfg))node[k].value=cfg[k];
       trim.gain.value=TRIM;clip.curve=safetyClipCurve();clip.oversample='4x';
       lowCut.connect(drive);drive.connect(glue);glue.connect(limiter);limiter.connect(trim);trim.connect(clip);clip.connect(destination);
+      // Vocals get their own copy of the loudness stage (same drive, glue and limiter), joining at the trim.
+      // Sharing it, a voice made the compressor and limiter turn the instruments down and up with every
+      // syllable: the piano pumped and distorted while a vocal played. Alone, a vocal sounds as before. The
+      // two limited paths sum to about -3 dBFS at most, under the final soft clipper.
+      const vLowCut=c.createBiquadFilter(),vDrive=c.createGain(),vGlue=c.createDynamicsCompressor(),vLimiter=c.createDynamicsCompressor();
+      vLowCut.type='highpass';vLowCut.frequency.value=45;vLowCut.Q.value=.707;vDrive.gain.value=drive.gain.value;
+      for(const [node,cfg] of [[vGlue,GLUE],[vLimiter,LIMIT]])for(const k of Object.keys(cfg))node[k].value=cfg[k];
+      vLowCut.connect(vDrive);vDrive.connect(vGlue);vGlue.connect(vLimiter);vLimiter.connect(trim);
+      lowCut.vocalIn=vLowCut;
       return lowCut;
     }
     function master(){
