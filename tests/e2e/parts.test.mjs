@@ -400,6 +400,41 @@ async function bleedIsFlagged(page) {
   assert.match(await page.textContent('#vocalSpeechStatus'), /is saved, but the backing got into the mic/);
   assert.match(await page.textContent('#vocalTakes, .vocal-takes, body'), /Backing in mic/);
 }
+// Phones in call mode (No-headphones mode on Android) can report odd timing. A take must still be saved:
+// - the mic context's clock is 1000 s off, so lining the take up with the backing finds nothing: the take is
+//   rebuilt from what the mic sent (page clock), about as long as the recording, marked approximate;
+// - the mic's latency is reported in milliseconds (40 instead of 0.04): the take lines up normally;
+// - the mic sends no sound at all: no take, and the message says so (not just "too short").
+async function oddMicTiming(page) {
+  await setChords(page, ['C', 'F', 'G', 'C']);
+  await addPart(page, 'vocal');
+  await page.evaluate(() => {
+    const proto = BaseAudioContext.prototype, desc = Object.getOwnPropertyDescriptor(proto, 'currentTime');
+    const mk = AudioContext.prototype.createMediaStreamSource;
+    AudioContext.prototype.createMediaStreamSource = function (...a) { if (window.__micMode === 'clock') this.__off = 1000; if (window.__micMode === 'silent') { this.suspend(); this.resume = async () => {}; } return mk.apply(this, a); };
+    Object.defineProperty(proto, 'currentTime', { configurable: true, get() { return desc.get.call(this) + (this.__off || 0); } });
+    const gs = MediaStreamTrack.prototype.getSettings;
+    MediaStreamTrack.prototype.getSettings = function () { const r = gs.call(this); return window.__micMode === 'ms' && this.kind === 'audio' ? { ...r, latency: 40 } : r; };
+  });
+  const takes = () => page.evaluate(() => window.CRPParts.capture().items.find(p => p.type === 'vocal').recordings.map(r => ({ d: r.duration, approx: !!r.timingApprox })));
+  await page.evaluate(() => { window.__micMode = 'clock'; });
+  await recordTake(page, 3000);
+  await page.waitForFunction(() => window.CRPParts.capture().items.find(p => p.type === 'vocal').recordings.length === 1, null, { timeout: 10000 });
+  await page.waitForTimeout(400);
+  let t = await takes();
+  assert.equal(t.length, 1, 'clock off: the take is saved');
+  assert.ok(t[0].approx && t[0].d > 2.4 && t[0].d < 3.6, `clock off: rebuilt take ${JSON.stringify(t[0])} (recorded about 3 s)`);
+  assert.match(await page.textContent('#vocalSpeechStatus'), /is saved\. This device's timing could not be read/);
+  await page.evaluate(() => { window.__micMode = 'ms'; });
+  await recordTake(page, 3000);
+  await page.waitForFunction(() => window.CRPParts.capture().items.find(p => p.type === 'vocal').recordings.length === 2, null, { timeout: 10000 });
+  t = await takes();
+  assert.ok(t.length === 2 && !t[1].approx && t[1].d > 2.2 && t[1].d < 4, `latency in ms: normal take ${JSON.stringify(t[1])}`);
+  await page.evaluate(() => { window.__micMode = 'silent'; });
+  await recordTake(page, 2000); await page.waitForTimeout(2500);
+  assert.equal((await takes()).length, 2, 'no sound: no take');
+  assert.match(await page.textContent('#vocalSpeechStatus'), /the microphone sent no sound/);
+}
 // No-headphones mode with Chrome's beeping test mic (a tone right on the backing's G): every take is saved and
 // none is flagged. (A steady tone in tune with a backing note used to look like backing in the mic, and the
 // warning read as if the take had failed.)
@@ -451,6 +486,7 @@ try {
   await test('desktop: No-headphones mode turns on echo cancellation (Mic panel and Track Master agree)', () => withPage(DESKTOP, noHeadphonesMode));
   await test('desktop: a take without backing in the mic is not flagged', () => withPage(DESKTOP, noBleedWithoutBackingInMic));
   await test('desktop: a take with the backing in the mic is flagged and the singer is told', () => withPage(DESKTOP, bleedIsFlagged));
+  await test('desktop: odd phone timing (clock off, latency in ms) still saves the take; a silent mic is explained', () => withPage(DESKTOP, oddMicTiming));
   {
     const beepBrowser = await chromium.launch({ args: ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream', '--autoplay-policy=no-user-gesture-required'] });
     try { await test('desktop: No-headphones mode, beeping test mic: every take saved, none flagged', () => withPage(DESKTOP, noFalseBleedWarning, beepBrowser)); }

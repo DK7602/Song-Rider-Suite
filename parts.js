@@ -136,7 +136,7 @@
   // millions of audio samples on the UI thread while WebAudio playback is running.
   const voxWaveformPeakCache=new Map();
   let micStream=null,micCtx=null,micSource=null,micAnalyser=null,micMeterRaf=0,currentPreview=null;
-  let micOpenedForTake=false,recordBleedStarted=false;
+  let micOpenedForTake=false,recordBleedStarted=false,recordSalvageFrom=null;
   let recorder=null,recording=false,recordingPaused=false,recordingResuming=false,recordTimer=null,recordScope=null,recordInsertBeat=0,recordTargetPartId=null,recordStartedFromVox=false,recordResumeBeat=0;
   let recordedSec=0,recordOpenedAtPerf=null; // captured seconds: closed gate spans + the open one
   let leadBarClipboard=null;
@@ -1263,9 +1263,12 @@
   // ScriptProcessor fallback.
   const RECORD_OFFSET_KEY='crp-vocal-record-offset-ms-v1';
   function recordOffsetMs(){try{const v=Number(localStorage.getItem(RECORD_OFFSET_KEY));return Number.isFinite(v)?Math.max(-500,Math.min(500,v)):0;}catch{return 0;}}
+  // Latencies some devices report oddly (an input latency in milliseconds, a huge or negative value in a
+  // phone's call mode) are kept to what a real device can have, so the take still starts on its beat.
+  function saneLatency(v,max){let x=Number(v)||0;if(x>2)x/=1000;return Math.max(0,Math.min(max,x));}
   function recordLatencySec(){
-    const output=(Number(audioCtx?.outputLatency)||0)+(Number(audioCtx?.baseLatency)||0);
-    const input=Number(micStream?.getAudioTracks?.()[0]?.getSettings?.().latency)||0;
+    const output=saneLatency(Number(audioCtx?.outputLatency)||0,.6)+saneLatency(Number(audioCtx?.baseLatency)||0,.2);
+    const input=saneLatency(micStream?.getAudioTracks?.()[0]?.getSettings?.().latency,.5);
     return output+input+recordOffsetMs()/1000;
   }
   // Each context's currentTime advances in render-callback steps, so a single
@@ -1286,13 +1289,16 @@
   function createTakeGate(sampleRate){
     const kept=[],recent=[],lookBack=sampleRate;
     let openFrame=Infinity,closeFrame=Infinity,isOpen=false,endFrame=0,nextFrame=Infinity;
+    // Everything the mic sends, until the take holds a second of audio: if lining the take up with the backing
+    // fails on a device (its clocks or reported delays are off), the take is rebuilt from this instead.
+    let raw=[],rawFrames=0,keptFrames=0,received=0,firstFrame=null,firstPerf=0;const rawMax=sampleRate*180;
     // Frames the gate never received (before capture began, a dropped block)
     // become silence, so every kept sample stays at its time in the take.
     const keep=(frame,samples)=>{
       if(!samples.length)return;
       const gap=Math.min(lookBack,frame-nextFrame);
       if(gap>0)kept.push({frame:frame-gap,samples:new Float32Array(gap)});
-      kept.push({frame,samples});nextFrame=frame+samples.length;
+      kept.push({frame,samples});nextFrame=frame+samples.length;keptFrames+=samples.length;
     };
     const reject=(frame,samples)=>{
       if(samples.length)recent.push({frame,samples});
@@ -1301,7 +1307,8 @@
     return {
       get endTime(){return endFrame/sampleRate;},
       add(frame,samples){
-        endFrame=Math.max(endFrame,frame+samples.length);
+        endFrame=Math.max(endFrame,frame+samples.length);received+=samples.length;if(firstFrame==null){firstFrame=frame;firstPerf=performance.now()-samples.length/sampleRate*1000;}
+        if(raw){if(keptFrames>=sampleRate)raw=null;else if(rawFrames<rawMax){raw.push({frame,samples});rawFrames+=samples.length;}}
         for(let i=0;i<samples.length;){
           const f=frame+i,inside=f>=openFrame&&f<closeFrame,boundary=inside?closeFrame:f<openFrame?openFrame:Infinity;
           const end=Math.min(samples.length,Math.max(i+1,boundary-frame)),piece=samples.subarray(i,end);
@@ -1330,7 +1337,16 @@
         }
         for(const b of back)reject(b.frame,b.samples);
       },
-      samples(){return kept.map(k=>k.samples);}
+      samples(){return kept.map(k=>k.samples);},
+      // What the mic sent from mic-clock time `fromSec` on (for rebuilding a take), and what it sent at all.
+      // From a performance.now() time on: mapped through when the first block arrived, so it holds even when
+      // the mic context's clock cannot be trusted.
+      rawFromPerf(perf,toPerf=Infinity){
+        const at=p=>firstFrame==null?0:firstFrame+Math.round((p-firstPerf)/1000*sampleRate),from=at(perf),to=at(toPerf),out=[];
+        for(const r of raw||[]){const a=Math.max(0,from-r.frame),b=Math.min(r.samples.length,to-r.frame);if(b>a)out.push(r.samples.subarray(a,b));}
+        return out;
+      },
+      get stats(){return {received,firstFrame,keptFrames,rawFrames:raw?rawFrames:0,openFrame,sampleRate};}
     };
   }
   // {open(at), close(at), finish(at) -> Float32Array[]}: the mic stream through a
@@ -1363,12 +1379,21 @@
     return {
       open:at=>gate.open(at),
       close:at=>gate.close(at),
-      async finish(at){
+      async finish(at,{salvageFromPerf=null,salvageToPerf=Infinity}={}){
         gate.close(at);
-        const deadline=performance.now()+Math.max(0,at-micCtx.currentTime)*1000+1500;
+        const deadline=performance.now()+Math.max(0,Math.min(3,at-micCtx.currentTime))*1000+1500;
         while(gate.endTime<at&&performance.now()<deadline)await delay(30);
         await stopStream();try{sink.disconnect();}catch{}
-        return gate.samples();
+        let out=gate.samples();const st=gate.stats;
+        // Lined up with the backing, the take came out (nearly) empty although the mic sent audio: keep what it
+        // sent from when the backing started.
+        if(st.keptFrames<rate*.25&&st.rawFrames>=rate*.5){
+          let re=Number.isFinite(salvageFromPerf)?gate.rawFromPerf(salvageFromPerf,salvageToPerf):[];
+          if(re.reduce((n,a)=>n+a.length,0)<rate*.25)re=gate.rawFromPerf(-Infinity,salvageToPerf); // all of it
+          if(re.reduce((n,a)=>n+a.length,0)>=rate*.25){out=re;out.salvaged=true;}
+        }
+        out.stats=st;
+        return out;
       }
     };
   }
@@ -1387,6 +1412,8 @@
     if(backing&&Math.abs(playbackClockStartBeat-beat)>1e-6){stopPlayback();backing=false;}
     const openAt=backing?micTimeForPlaybackTime(playbackClockStartAudioTime):micTimeSungNow();
     recorder.open(openAt);
+    // Where the take starts, by the page clock: when the backing is heard plus the trip back to the mic.
+    if(recordSalvageFrom==null)recordSalvageFrom=performance.now()+((backing?Math.max(0,playbackClockStartAudioTime-(audioCtx?.currentTime||0)):0)+recordLatencySec())*1000;
     // The bleed check compares the take's first stretch (to the first pause) with what the speakers played.
     if(backing&&!recordBleedStarted){recordBleedStarted=true;startBleedTap(playbackClockStartAudioTime);}
     recordOpenedAtPerf=performance.now()+Math.max(0,openAt-micCtx.currentTime)*1000;
@@ -1521,7 +1548,7 @@
     try{
       requestPersistentStorage();stopPreview();await ensureMic();stopPlayback();
       recorder=await createRecorder();trackRecordingClocks(true);
-      recordTargetPartId=p.id;recordStartedFromVox=fromVox;recordedSec=0;recordOpenedAtPerf=null;recordBleedStarted=false;bleedTap=null;
+      recordTargetPartId=p.id;recordStartedFromVox=fromVox;recordedSec=0;recordOpenedAtPerf=null;recordBleedStarted=false;bleedTap=null;recordSalvageFrom=null;
       // The vocal part's backing choices become a playback scope. Nothing in the
       // parts or the drum settings changes, so autosave cannot store them.
       const backingGain=Math.max(0,Math.min(1,Number(p.backingVolume??.8)));
@@ -1551,17 +1578,25 @@
     const p=parts.find(x=>x.type==='vocal'&&String(x.id)===String(recordTargetPartId))||active();if(!p||p.type!=='vocal'||!recording||!recorder)return;
     const wasVox=recordStartedFromVox,insertBeat=recordInsertBeat,rec=recorder;
     // Everything sung up to the beat being heard now is part of the take.
-    const stopAt=recordingPaused?micCtx.currentTime:micTimeSungNow();
+    const stopAt=recordingPaused?micCtx.currentTime:micTimeSungNow(),stopPerf=performance.now()+(recordingPaused?0:recordLatencySec()*1000);
     stopCaptureClock();const bleed=stopBleedTap();bleedTap=null;
     recording=false;recordingPaused=false;recordingResuming=false;clearInterval(recordTimer);recordTimer=null;recorder=null;recordScope=null;
     if($('vocalRecordBtn')){$('vocalRecordBtn').classList.remove('recording');$('vocalRecordBtn').disabled=false;}
     if($('vocalStopBtn'))$('vocalStopBtn').disabled=true;
     stopPlayback();
-    let chunks=await rec.finish(stopAt);trackRecordingClocks(false);
-    const rate=micCtx.sampleRate,frames=chunks.reduce((n,a)=>n+a.length,0),duration=frames/rate;
+    let chunks=await rec.finish(stopAt,{salvageFromPerf:recordSalvageFrom,salvageToPerf:stopPerf});trackRecordingClocks(false);
+    const rate=micCtx.sampleRate,frames=chunks.reduce((n,a)=>n+a.length,0),duration=frames/rate,salvaged=!!chunks.salvaged,st=chunks.stats||{};
     if($('vocalTimer'))$('vocalTimer').textContent=fmtTime(duration);
     try{
-      if(duration<.25){core.status('Recording was too short.');return;}
+      if(duration<.25){
+        // Say what the mic did, so a device problem can be told from a tap that was too quick.
+        const heard=(Number(st.received)||0)/rate,mode=noHeadphonesMode()?' in No-headphones mode':'';
+        const msg=heard<.25
+          ?`No take: the microphone sent no sound${mode} (${Math.round(rate)} Hz, mic clock ${micCtx?.state||'unknown'}).${mode?' Turn off No-headphones mode (🎧 Headphones) and try again.':' Check that no other app is using the mic, then try again.'}`
+          :`Recording was too short (${heard.toFixed(1)} s heard).`;
+        core.status(msg);if(wasVox)voxStatus(msg);if($('vocalSpeechStatus'))$('vocalSpeechStatus').textContent=msg;
+        return;
+      }
       const blob=floatToWav(chunks,rate),id=uid(),take={id,name:`Take ${p.recordings.length+1}`,createdAt:new Date().toISOString(),duration,sampleRate:rate,size:blob.size,recordedAtBeat:insertBeat};
       const bleedSamples=bleed?concatChunks(chunks,Math.round(rate*BLEED_MAX_SEC)):null;
       chunks=null;
@@ -1575,7 +1610,11 @@
       markPartsDirty();core.scheduleAutoSave();await renderVocalTakes(p);
       if(bleed)checkTakeForBleed(p,take,bleedSamples,rate,bleed).catch(err=>console.warn('Bleed check failed',err));
       if(voxBoxOpen){renderVoxBox();updateVoxPlayhead(insertBeat,true);voxStatus(`${take.name} recorded onto ${p.name} at beat ${insertBeat.toFixed(2)}.`);}
+      // The take was rebuilt from what the mic sent (lining it up with the backing failed on this device).
+      const salvageNote=salvaged?`${take.name} is saved. This device's timing could not be read, so it may sit a little early or late: listen, and drag the clip in Track Master if needed.`:'';
+      if(salvaged){take.timingApprox=true;markPartsDirty();}
       if(core.loggedIn&&core.currentProjectId){try{if($('vocalSpeechStatus'))$('vocalSpeechStatus').textContent='Uploading and transcribing new take…';await uploadTakeToCloud(take,blob,core.currentProjectId);await transcribeTake(p,take,{quiet:true});core.status(`Saved ${take.name} to cloud and transcribed it.`);}catch(te){console.warn('Automatic cloud transcription pending',te);if($('vocalSpeechStatus'))$('vocalSpeechStatus').textContent=`Take is safe. ${te.message||'Tap Transcribe active take after saving.'}`;core.status(`Saved ${take.name}. Cloud transcription can be retried with Transcribe active take.`);}}else if(stored){if($('vocalSpeechStatus'))$('vocalSpeechStatus').textContent='Take is safe. Save/sign in, then tap Transcribe active take.';core.status(core.loggedIn?`Saved ${take.name} locally. Save the project to enable cloud transcription.`:`Saved ${take.name} locally. Sign in and save to use cloud transcription.`);}
+      if(salvageNote){core.status(salvageNote);if(voxBoxOpen)voxStatus(salvageNote);if($('vocalSpeechStatus'))$('vocalSpeechStatus').textContent=salvageNote;}
     }catch(e){console.error(e);core.status(`The take was recorded, but saving it failed: ${e.message||e}`);}
     finally{
       recordStartedFromVox=false;recordTargetPartId=null;recordInsertBeat=0;recordResumeBeat=0;updateVoxTransportState();

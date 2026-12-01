@@ -53,6 +53,17 @@
 - The sounds are served by the app itself and kept on the device after first use, so they load faster
   and work offline. The old General MIDI sounds remain as an automatic backup.
 
+### Vocals: a take is kept even when the phone's timing is off (No-headphones mode)
+On a phone, recording in No-headphones mode said "Recording was too short" and kept nothing. Echo
+cancellation puts Android into call mode, where the timing a take is lined up with can be wrong (the mic
+context's clock, or a delay reported in milliseconds), so the take was cut from a moment that never came.
+- Reported delays are kept to what a real device can have (a value over 2 is read as milliseconds).
+- Everything the mic sends is kept until the take holds a second of audio. If the lined-up take comes out
+  empty, it is rebuilt from that, from when the backing was heard to when Stop was tapped (by the page clock,
+  which the audio clocks cannot throw off), and the singer is told it may need a nudge in Track Master.
+- If the mic sent no sound at all, the message says so (sample rate, mic clock state) and, in No-headphones
+  mode, suggests turning it off, instead of "Recording was too short".
+
 ### Vocals: no false "backing in the mic" warnings; clearer message
 Recording in No-headphones mode saved the take but could warn that the backing got into the mic when it had
 not, and the warning ("Re-record…") read as if the take had failed. A steady tone in tune with a backing note
