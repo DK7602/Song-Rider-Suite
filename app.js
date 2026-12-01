@@ -822,11 +822,31 @@
     wrap.classList.toggle('edit-locked',state.autoScroll);
     wrap.querySelectorAll('.progression-line:not(.carousel-clone) .chord-card').forEach(el=>el.draggable=!state.autoScroll);
   }
+  // The phone carousel shows one line at a time, but a row of lines is as tall as its tallest line: a short
+  // line under a long one left a screen of blank space before "Line 1 / 4". The carousel takes the height of
+  // the line in view, blending between two lines while a swipe is between them.
+  let carouselHeightRaf=0,carouselResizeObs=null;
+  function syncCarouselHeight(){
+    carouselHeightRaf=0;
+    const wrap=$('progression');if(!wrap)return;
+    if(!wrap.classList.contains('mobile-carousel')){wrap.style.height='';return;}
+    const items=[...wrap.querySelectorAll(':scope > .progression-line')];if(!items.length){wrap.style.height='';return;}
+    const wr=wrap.getBoundingClientRect(),cx=wr.left+wr.width/2;
+    let left=null,right=null;
+    for(const el of items){const r=el.getBoundingClientRect(),c=r.left+r.width/2;if(c<=cx&&(!left||c>left.c))left={el,c};if(c>=cx&&(!right||c<right.c))right={el,c};}
+    const a=left||right,b=right||left;
+    const t=a===b||b.c===a.c?0:Math.max(0,Math.min(1,(cx-a.c)/(b.c-a.c)));
+    const h=a.el.offsetHeight+(b.el.offsetHeight-a.el.offsetHeight)*t;
+    const cs=getComputedStyle(wrap),extra=cs.boxSizing==='border-box'?parseFloat(cs.paddingTop)+parseFloat(cs.paddingBottom)+parseFloat(cs.borderTopWidth)+parseFloat(cs.borderBottomWidth):0;
+    wrap.style.height=`${Math.ceil(h+extra)}px`;
+  }
+  function scheduleCarouselHeight(){if(!carouselHeightRaf)carouselHeightRaf=requestAnimationFrame(syncCarouselHeight);}
   function setupMobileCarousel(wrap){
     const indicator=$('mobileLineIndicator');
     if(!isMobileCarousel()){
       if(indicator)indicator.hidden=true;
       wrap.classList.remove('mobile-carousel');
+      wrap.style.height='';
       return;
     }
     wrap.classList.add('mobile-carousel');
@@ -842,8 +862,10 @@
       wrap.prepend(lead);wrap.append(tail);
     }
 
-    requestAnimationFrame(()=>scrollMobileLineTo(state.selectedRow,false));
+    requestAnimationFrame(()=>{scrollMobileLineTo(state.selectedRow,false);scheduleCarouselHeight();});
     updateMobileLineIndicator(state.selectedRow);
+    // A line can change height without a re-render (fonts, skins, the MIDI roll): follow it.
+    if(window.ResizeObserver){carouselResizeObs?.disconnect();carouselResizeObs=new ResizeObserver(scheduleCarouselHeight);for(const el of wrap.querySelectorAll(':scope > .progression-line'))carouselResizeObs.observe(el);}
   }
   // The carousel's scroll/touch listeners live on the #progression container, which
   // survives re-renders, so they are attached once (renderRows only rebuilds lines).
@@ -878,8 +900,11 @@
   }
   function initCarouselListeners(){
     const wrap=$('progression');if(!wrap)return;
+    window.addEventListener('resize',scheduleCarouselHeight,{passive:true});
     wrap.addEventListener('scroll',()=>{
-      if(carouselTeleporting||!wrap.classList.contains('mobile-carousel'))return;
+      if(!wrap.classList.contains('mobile-carousel'))return;
+      scheduleCarouselHeight();
+      if(carouselTeleporting)return;
       clearTimeout(carouselSettleTimer);carouselSettleTimer=setTimeout(()=>settleCarousel(wrap),90);
     },{passive:true});
     // A deliberate horizontal swipe takes control away from playback-follow mode.

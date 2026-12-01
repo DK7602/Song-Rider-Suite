@@ -74,6 +74,25 @@ async function main() {
     assert.match(await page.$eval('#syncNotice', e => e.textContent), /Restored the unsaved song/);
   });
 
+  await test('phone: the line carousel is as tall as the line in view (no blank space under a short line)', async open => {
+    const page = await open(PHONE);
+    for (const [i, l] of ['Am G F C', 'Am G F C Dm Em G Am', 'Am G F C', 'Am G F C'].entries()) {
+      if (i) await page.click('#addLineBtn');
+      await build(page, l); await sleep(200);
+    }
+    const show = ri => page.evaluate(ri => {
+      const w = document.getElementById('progression'), l = w.querySelector(`.progression-line:not(.carousel-clone)[data-row="${ri}"]`);
+      w.style.scrollBehavior = 'auto'; w.scrollLeft = l.offsetLeft - w.offsetLeft; w.dispatchEvent(new Event('scroll'));
+    }, ri);
+    const gap = () => page.evaluate(() => { const w = document.getElementById('progression'), l = w.querySelector('.progression-line.selected:not(.carousel-clone)'); return { blank: Math.round(w.getBoundingClientRect().bottom - l.getBoundingClientRect().bottom), line: document.getElementById('mobileLineIndicator').textContent }; });
+    for (const ri of [0, 1, 2, 0]) {
+      await show(ri); await sleep(600);
+      const g = await gap();
+      assert.equal(g.line, `Line ${ri + 1} / 4`);
+      assert.ok(g.blank >= 0 && g.blank <= 12, `${g.line}: ${g.blank}px of blank space under the line`);
+    }
+  });
+
   await test('flat input gives a flat key and flat suggestions', async open => {
     const page = await open();
     await build(page, 'Bb Eb F Bb');

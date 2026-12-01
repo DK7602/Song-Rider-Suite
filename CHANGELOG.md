@@ -53,6 +53,11 @@
 - The sounds are served by the app itself and kept on the device after first use, so they load faster
   and work offline. The old General MIDI sounds remain as an automatic backup.
 
+### Chord Rider Pro: no blank space under a short line on phones
+On phones the lines are a swipe carousel, which was as tall as its longest line: a 4-chord line next to an
+8-chord line showed about a screen of blank space before "Line 1 / 4". The carousel now takes the height of
+the line in view (blending while a swipe is between two lines) and follows lines that change size.
+
 ### Track Master: loop a section
 - **🔁 Loop** in the transport (L on a computer) loops the selected time range, or 4 bars from the playhead.
 - **Loop markers**: a cyan strip with ⟦ ⟧ handles under the START/FINISH flags. Drag a handle to set the

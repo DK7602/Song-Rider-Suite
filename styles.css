@@ -4837,3 +4837,5 @@ html #voxBoxStatus{display:-webkit-box!important;-webkit-box-orient:vertical;-we
 #voxHeadphonesBtn.on{background:linear-gradient(180deg,#f8d66d,#e7b53c)!important;color:#111!important;}
 @media(max-width:600px){.vox-loop-handle{width:22px;height:26px;margin:-5px 0;}.vox-loop-handle.start{margin-left:-11px;}.vox-loop-handle.end{margin-right:-11px;}}
 @media(max-width:600px){#voxHeadphonesBtn .vox-hp-text{display:none;}#voxHeadphonesBtn{font-size:.8rem!important;}}
+/* The phone carousel is as tall as the line in view (app.js syncCarouselHeight); a taller neighbour is clipped. */
+@media(max-width:700px){.progression.mobile-carousel{overflow-y:hidden!important;}}
