@@ -411,7 +411,12 @@ async function oddMicTiming(page) {
   await page.evaluate(() => {
     const proto = BaseAudioContext.prototype, desc = Object.getOwnPropertyDescriptor(proto, 'currentTime');
     const mk = AudioContext.prototype.createMediaStreamSource;
-    AudioContext.prototype.createMediaStreamSource = function (...a) { if (window.__micMode === 'clock') this.__off = 1000; if (window.__micMode === 'silent') { this.suspend(); this.resume = async () => {}; } return mk.apply(this, a); };
+    AudioContext.prototype.createMediaStreamSource = function (...a) { if (window.__micMode === 'clock') this.__off = 1000; return mk.apply(this, a); };
+    // 'silent': the audio engine delivers no mic audio to the take (the recorder's messages never arrive).
+    const W = window.AudioWorkletNode;
+    window.AudioWorkletNode = class extends W { constructor(c, name, o) { super(c, name, o); if (name === 'crp-vocal-recorder' && window.__micMode === 'silent') Object.defineProperty(this.port, 'onmessage', { configurable: true, get() { return null; }, set() {} }); } };
+    const sp = BaseAudioContext.prototype.createScriptProcessor;
+    BaseAudioContext.prototype.createScriptProcessor = function (...a) { const n = sp.apply(this, a); if (window.__micMode === 'silent') Object.defineProperty(n, 'onaudioprocess', { configurable: true, get() { return null; }, set() {} }); return n; };
     Object.defineProperty(proto, 'currentTime', { configurable: true, get() { return desc.get.call(this) + (this.__off || 0); } });
     const gs = MediaStreamTrack.prototype.getSettings;
     MediaStreamTrack.prototype.getSettings = function () { const r = gs.call(this); return window.__micMode === 'ms' && this.kind === 'audio' ? { ...r, latency: 40 } : r; };
