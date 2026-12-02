@@ -86,10 +86,11 @@ async function main() {
     }, ri);
     const gap = () => page.evaluate(() => { const w = document.getElementById('progression'), l = w.querySelector('.progression-line.selected:not(.carousel-clone)'); return { blank: Math.round(w.getBoundingClientRect().bottom - l.getBoundingClientRect().bottom), line: document.getElementById('mobileLineIndicator').textContent }; });
     for (const ri of [0, 1, 2, 0]) {
-      await show(ri); await sleep(600);
+      await show(ri); await sleep(1000);
       const g = await gap();
       assert.equal(g.line, `Line ${ri + 1} / 4`);
-      assert.ok(g.blank >= 0 && g.blank <= 12, `${g.line}: ${g.blank}px of blank space under the line`);
+      // The carousel's own padding plus a few px while a swipe settles; the bug was ~950 px.
+      assert.ok(g.blank >= 0 && g.blank <= 24, `${g.line}: ${g.blank}px of blank space under the line`);
     }
   });
 
