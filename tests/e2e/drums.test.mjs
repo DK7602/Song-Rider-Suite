@@ -337,6 +337,8 @@ async function trackMasterLoop(page) {
     window.CRPBeatMaker.setBeat(beat, { persist: false });
   });
   await openTrackMaster(page);
+  // The ruler names bars beside the beat numbers: beat 5 is Bar 2.
+  assert.deepEqual(await page.evaluate(() => [...document.querySelectorAll('.vox-ruler-bar')].slice(0, 3).map(e => e.textContent)), ['Bar 1', 'Bar 2', 'Bar 3']);
   await tap(page, '#voxLoopBtn');
   assert.equal(await page.evaluate(() => window.CRPParts.capture().loop.on), true, 'Loop on');
   // Drag the end marker to beat 10, then the start marker to beat 4. Like a finger on a phone: scroll the

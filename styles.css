@@ -4839,3 +4839,12 @@ html #voxBoxStatus{display:-webkit-box!important;-webkit-box-orient:vertical;-we
 @media(max-width:600px){#voxHeadphonesBtn .vox-hp-text{display:none;}#voxHeadphonesBtn{font-size:.8rem!important;}}
 /* The phone carousel is as tall as the line in view (app.js syncCarouselHeight); a taller neighbour is clipped. */
 @media(max-width:700px){.progression.mobile-carousel{overflow-y:hidden!important;}}
+/* Track Master ruler: a quiet bar number beside each bar's beat number. It takes the ruler's own text colour
+   (every skin sets it), lighter and smaller than the beat number, so the two read apart at a glance. */
+.vox-ruler-bar{position:absolute;top:8px;font-size:.56rem;font-weight:800;letter-spacing:.07em;text-transform:uppercase;white-space:nowrap;
+  color:inherit;opacity:.62;pointer-events:none;line-height:1;}
+html[data-skin="studio-pastel"] .vox-ruler-bar,html[data-skin="black-label-light"] .vox-ruler-bar,html[data-skin="candy-pop"] .vox-ruler-bar,html[data-skin="rider-light"] .vox-ruler-bar{color:#3a3d41;}
+@media(max-width:600px){.vox-ruler-bar{font-size:.52rem;top:8px;}}
+/* The loop strip's label on light skins: a darker cyan so it stays readable on pale rulers. */
+html:is([data-skin-choice*="light"],[data-skin-choice="studio-pastel"],[data-skin-choice="candy-pop"]) .vox-loop-label{color:#0a5d80;}
+html:is([data-skin-choice*="light"],[data-skin-choice="studio-pastel"],[data-skin-choice="candy-pop"]) .vox-loop-band.off .vox-loop-label{color:#5d6b78;}

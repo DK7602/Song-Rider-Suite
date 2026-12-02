@@ -4196,7 +4196,11 @@
   function renderVoxBox(){
     if(!voxBoxOpen)return;const vocals=allVocalParts(),tracks=$('voxTracks'),ruler=$('voxRuler'),inner=$('voxTimelineInner'),page=$('voxBoxPage');if(!tracks||!ruler||!inner)return;
     const token=++voxRenderToken,ppb=voxPpb(),beats=voxTimelineBeats(),width=Math.max(720,Math.ceil(beats*ppb));inner.style.width=`${width}px`;ruler.style.width=`${width}px`;ruler.innerHTML='';tracks.innerHTML='';
-    for(let b=0;b<=Math.ceil(beats);b++){const tick=document.createElement('span');tick.className='vox-ruler-beat'+(b%4===0?' major':'');tick.style.left=`${b*ppb}px`;ruler.appendChild(tick);if(b%4===0){const lab=document.createElement('span');lab.className='vox-ruler-label';lab.style.left=`${b*ppb}px`;lab.textContent=String(b+1);ruler.appendChild(lab);}}renderVoxSongLocators();
+    for(let b=0;b<=Math.ceil(beats);b++){const tick=document.createElement('span');tick.className='vox-ruler-beat'+(b%4===0?' major':'');tick.style.left=`${b*ppb}px`;ruler.appendChild(tick);if(b%4===0){const lab=document.createElement('span');lab.className='vox-ruler-label';lab.style.left=`${b*ppb}px`;lab.textContent=String(b+1);ruler.appendChild(lab);
+      // The bar number sits just right of the beat number, smaller and lighter ("5 BAR 2"); when bars are
+      // drawn close together (narrow zoom) only every 2nd or 4th bar is named.
+      const bar=b/4+1,every=4*ppb>=72?1:4*ppb>=36?2:4;
+      if((bar-1)%every===0){const bl=document.createElement('span');bl.className='vox-ruler-bar';bl.style.left=`${b*ppb+5+String(b+1).length*4.5}px`;bl.textContent=`Bar ${bar}`;bl.setAttribute('aria-label',`Bar ${bar}`);ruler.appendChild(bl);}}}renderVoxSongLocators();
     const clickBeat=(e,base)=>{const rect=base.getBoundingClientRect();return quantizeVoxBeat((e.clientX-rect.left)/ppb);};
     ruler.onclick=e=>{voxSeekTo(clickBeat(e,ruler),{manual:true});renderVoxInspector();renderVoxHarmonyGuide();};
     renderVoxInstrumentTracks(tracks,width,ppb,clickBeat);
