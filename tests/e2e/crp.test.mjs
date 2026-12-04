@@ -94,6 +94,25 @@ async function main() {
     }
   });
 
+  await test('phone: CRP setup stays compact on open when Baby DAW last had a non-chord part selected', async open => {
+    const page = await open(PHONE);
+    await page.click('[data-workspace-mode="baby-daw"]');
+    await page.waitForFunction(() => window.CRPParts);
+    await page.click('#addPartBtn'); await page.click('.part-choice[data-part-type="vocal"]'); await sleep(300);
+    await page.evaluate(() => localStorage.setItem('crp-workspace-mode-v1', 'chord-rider'));
+    await page.reload({ waitUntil: 'networkidle' }); await sleep(800);
+    const geo = () => page.evaluate(() => {
+      const r = s => document.querySelector(s).getBoundingClientRect();
+      const mode = r('#modeTabs'), oct = r('.octave-control'), sus = r('.sustain-control'), input = r('#chordInput'), build = r('#buildBtn');
+      const mid = b => b.top + b.height / 2;
+      return { oneSetupRow: Math.abs(mid(oct) - mid(sus)) < 12 && oct.left > mode.right && mid(oct) > mode.top && mid(oct) < mode.bottom + 30,
+        buildBesideInput: Math.abs(mid(input) - mid(build)) < 12 && build.left >= input.right };
+    });
+    assert.deepEqual(await geo(), { oneSetupRow: true, buildBesideInput: true }, 'on open');
+    await page.click('#toggleCrpControlsBtn'); await page.click('#toggleCrpControlsBtn'); await sleep(200);
+    assert.deepEqual(await geo(), { oneSetupRow: true, buildBesideInput: true }, 'after Hide/Show');
+  });
+
   await test('flat input gives a flat key and flat suggestions', async open => {
     const page = await open();
     await build(page, 'Bb Eb F Bb');

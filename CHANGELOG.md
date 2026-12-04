@@ -53,6 +53,12 @@
 - The sounds are served by the app itself and kept on the device after first use, so they load faster
   and work offline. The old General MIDI sounds remain as an automatic backup.
 
+### Chord Rider Pro: the setup controls always open in the compact layout
+If Baby DAW last had a Vocals or Lead part selected, Chord Rider Pro opened with Chord/Note on a row of
+its own, Octave and Sustain stacked down the right side, and Build under the chord box, until you switched
+workspaces a couple of times. It now always opens, and shows again after Hide, in the compact layout:
+Chord/Note, Octave and Sustain on one row, and Build beside the chord box.
+
 ### Track Master: bar numbers on the ruler
 Beside each bar's beat number the ruler now names the bar ("5 BAR 2"), smaller and lighter than the beat
 number and in the ruler's own colour in every skin; when bars are drawn close together only every 2nd or 4th
