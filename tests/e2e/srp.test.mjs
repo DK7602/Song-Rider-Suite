@@ -779,6 +779,36 @@ await test('Full Song View numbers each lyric line in the left margin (blank lin
   await ctx.close();
 });
 
+await test('AutoScroll shows floating Pause/Resume and Stop that stay on screen and match the header', async () => {
+  const { ctx, page } = await device(browser, null, { phone: true });
+  await open(page);
+  await typeFull(page, Array.from({ length: 24 }, (_, i) => `line ${i + 1} of the song`).join('\n\n')); await blur(page); await sleep(400);
+  const st = () => page.evaluate(() => {
+    const f = document.getElementById('srpAutoFloat'), r = f.getBoundingClientRect(), r2 = document.getElementById('rBtn').getBoundingClientRect();
+    const vis = (id) => document.getElementById(id).getBoundingClientRect().width > 0;
+    return { shown: !f.hidden && r.width > 0, onScreen: r.top >= 0 && r.bottom <= innerHeight, clearOfR: r.right <= r2.left, main: document.getElementById('srpFloatAutoBtn').textContent, stop: vis('srpFloatAutoStop'), header: document.getElementById('srpHeaderAutoScroll').textContent, y: scrollY };
+  });
+  assert.equal((await st()).shown, false, 'hidden while AutoScroll is off');
+  await page.click('#srpHeaderAutoScroll');
+  await page.waitForFunction(() => !document.getElementById('srpAutoFloat').hidden, null, { timeout: 5000 });
+  let s = await st();
+  assert.ok(s.shown && s.onScreen && s.clearOfR && s.stop, JSON.stringify(s));
+  // Scroll the header out of view: the floating controls stay put.
+  await page.evaluate(() => scrollTo(0, document.body.scrollHeight)); await sleep(300);
+  s = await st();
+  assert.ok(s.shown && s.onScreen, 'still on screen after scrolling');
+  await page.click('#srpFloatAutoBtn'); await sleep(300);
+  s = await st();
+  assert.equal(s.main, '▶', 'Pause turns into Resume'); assert.equal(s.header, '▶', 'header agrees');
+  await page.click('#srpFloatAutoBtn');
+  await page.waitForFunction(() => document.getElementById('srpFloatAutoBtn').textContent === 'Ⅱ', null, { timeout: 5000 });
+  await page.click('#srpFloatAutoStop'); await sleep(300);
+  s = await st();
+  assert.equal(s.shown, false, 'Stop hides them'); assert.equal(s.header, '↕', 'header back to AutoScroll');
+  noErrors(page);
+  await ctx.close();
+});
+
 await test('Link SRP signed in on a phone, coming from an empty Chord Rider: explains, lists the projects, links, follows into CRP, unlinks', async () => {
   const user = await newUser();
   const songId = `song-${uniq()}`;

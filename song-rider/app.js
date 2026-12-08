@@ -334,6 +334,9 @@ saveBtn: $("saveBtn"),
   autoStopBtn: $("autoStopBtn"),
   mScrollBtn: $("mScrollBtn"),
   mAutoStopBtn: $("mAutoStopBtn"),
+  srpAutoFloat: $("srpAutoFloat"),
+  srpFloatAutoBtn: $("srpFloatAutoBtn"),
+  srpFloatAutoStop: $("srpFloatAutoStop"),
 
   recordBtn: $("recordBtn"),
   mRecordBtn: $("mRecordBtn"),
@@ -8228,6 +8231,22 @@ function updateAutoScrollButtons(){
     btn.title = "Stop AutoScroll";
     btn.setAttribute("aria-label", "Stop AutoScroll");
   });
+
+  // Floating Pause/Resume + Stop: in reach while AutoScroll is on, wherever the page has scrolled.
+  if(el.srpAutoFloat){
+    const show = isOn || isArmed;
+    const label = isArmed ? "…" : (isPaused ? "▶" : "Ⅱ");
+    const title = isArmed ? "AutoScroll starts on the next beat (tap to cancel)" : (isPaused ? "Resume AutoScroll" : "Pause AutoScroll");
+    const changed = el.srpAutoFloat.hidden === show;
+    el.srpAutoFloat.hidden = !show;
+    if(el.srpFloatAutoBtn){
+      el.srpFloatAutoBtn.textContent = label;
+      el.srpFloatAutoBtn.title = title;
+      el.srpFloatAutoBtn.setAttribute("aria-label", title);
+    }
+    if(el.srpFloatAutoStop) el.srpFloatAutoStop.hidden = !isOn;
+    if(changed){ try{ scheduleKeyboardDockLayout(); }catch{} }
+  }
 
   updateAudioButtonsUI();
   setRecordUI();
@@ -16899,6 +16918,10 @@ const v = Number.isFinite(raw) ? raw : 0;
   if(el.autoStopBtn) el.autoStopBtn.addEventListener("click", () => setAutoScroll(false));
   if(el.mScrollBtn) el.mScrollBtn.addEventListener("click", handleAutoScrollPrimaryAction);
   if(el.mAutoStopBtn) el.mAutoStopBtn.addEventListener("click", () => setAutoScroll(false));
+  // The header buttons are rebuilt by renderSheetTitleBar(), so refresh them after a floating-button tap.
+  const refreshSheetHeader = () => setTimeout(() => { try{ renderSheetTitleBar(); }catch{} }, 0);
+  if(el.srpFloatAutoBtn) el.srpFloatAutoBtn.addEventListener("click", (e) => { e.preventDefault(); handleAutoScrollPrimaryAction(); refreshSheetHeader(); });
+  if(el.srpFloatAutoStop) el.srpFloatAutoStop.addEventListener("click", (e) => { e.preventDefault(); setAutoScroll(false); refreshSheetHeader(); });
   updateAutoScrollButtons();
 
   if(el.recordBtn) el.recordBtn.addEventListener("click", toggleRecording);
@@ -17190,9 +17213,18 @@ function applyKeyboardDockLayout(){
     pin(rBtn, 12, Math.max(52, Math.ceil(rBtn.getBoundingClientRect().height || 52)));
     rBtn.classList.toggle('srpDockOpen', dockShown);
   }
+  const autoFloat = el.srpAutoFloat;
+  if(autoFloat){
+    // Out of the way while typing; above the rhyme dock when that is open.
+    // (a computer has no on-screen keyboard, so there it only moves for the dock)
+    const touchTyping = keyboardOpen && !!window.matchMedia?.('(pointer: coarse)').matches;
+    autoFloat.classList.toggle('srpKbHidden', touchTyping);
+    if(dockShown && !touchTyping) autoFloat.style.bottom = (8 + Math.ceil(dock.getBoundingClientRect().height || 0) + GAP) + 'px';
+    else autoFloat.style.removeProperty('bottom');
+  }
 }
 {
-  for(const node of [el.rhymeDock, el.rBtn]){
+  for(const node of [el.rhymeDock, el.rBtn, el.srpAutoFloat]){
     if(node && node.parentElement !== document.body) document.body.appendChild(node);
   }
   window.addEventListener('resize', scheduleKeyboardDockLayout);
