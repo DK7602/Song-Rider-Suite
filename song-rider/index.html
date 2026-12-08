@@ -2131,6 +2131,15 @@ html.crp-integrated #panelBody{max-height:none!important;overflow:visible!import
 #srpAutoFloat[hidden],#srpAutoFloat.srpKbHidden,#srpAutoFloat .srpAutoFloatBtn[hidden]{display:none!important;}
 #srpAutoFloat .srpAutoFloatBtn{width:48px!important;height:48px!important;min-width:48px!important;margin:0!important;padding:0!important;border-radius:999px!important;border:1px solid #3a4250!important;background:#1b2029!important;color:#f5f5f5!important;font:900 20px/1 ui-sans-serif,system-ui,-apple-system,Segoe UI,Roboto,Arial,sans-serif!important;display:inline-flex!important;align-items:center!important;justify-content:center!important;cursor:pointer;touch-action:manipulation;box-shadow:none!important;}
 #srpAutoFloat .srpAutoFloatBtn.main{background:linear-gradient(180deg,#f7d774,#dda93a)!important;color:#111!important;border-color:#d7b654!important;}
+/* Full Song View: the header (AutoScroll, Play, +, delete) stays pinned at the top while the lyrics scroll, so
+   AutoScroll can be started from any line. overflow-x:clip instead of hidden keeps <body> from becoming its own
+   (non-scrolling) scroll container, which would stop sticky; browsers without clip keep hidden. */
+html.crp-integrated,html.crp-integrated body{overflow-x:hidden!important;overflow-x:clip!important;}
+html.crp-integrated .sheetHeader.srpStickyFull{position:sticky!important;top:0!important;z-index:40!important;box-shadow:0 6px 14px rgba(0,0,0,.18)!important;}
+html.crp-integrated:has(.sheetHeader.srpStickyFull){scroll-padding-top:96px;}
+/* AutoScroll rows: tap one to carry on from it; a line tapped while music plays is outlined until its bar starts. */
+.fullPerfRow{cursor:pointer;}
+.fullPerfRow.fullPerfQueued{outline:2px dashed rgba(233,196,106,.95)!important;outline-offset:3px;border-radius:14px;}
 .crp-srp-shell{display:none;background:#101318;color:#f5f5f5;border-bottom:1px solid #2b313a;padding:10px 10px 12px;font-family:ui-sans-serif,system-ui,-apple-system,Segoe UI,Roboto,Arial,sans-serif;}
 html.crp-integrated .crp-srp-shell{display:block;}
 .crp-srp-brand{display:flex;align-items:center;justify-content:center;gap:10px;padding:2px 0 10px;}
@@ -3818,7 +3827,7 @@ html .fullSectionActions button.fullLyricsMic:focus-visible{outline:2px solid #e
 
 <!-- pdf.mjs and lame.min.js are loaded by app.js on first use (PDF import / MP3 encoding). -->
 <!-- cache-buster -->
-<script src="./app.js?v=3.4.17"></script>
+<script src="./app.js?v=3.4.18"></script>
 <script src="../skins.js?v=3.5.0"></script>
 
 

@@ -53,6 +53,16 @@
 - The sounds are served by the app itself and kept on the device after first use, so they load faster
   and work offline. The old General MIDI sounds remain as an automatic backup.
 
+### Song Rider Pro: start AutoScroll on any line
+- **The Full Song View header stays pinned** at the top while you scroll (AutoScroll, Play, +, delete).
+- **AutoScroll starts on the line under the header**: scroll to the line you want and tap ↕. Before, it worked
+  out the start line from the editor's scroll position, but the AutoScroll rows are taller than the editor's
+  lines, so it started earlier in the song than the line you were looking at. That line now sits right under the
+  header when AutoScroll starts.
+- **Tap a line while AutoScroll is on** to carry on from it: at once on beat 1 when nothing is playing, on the
+  next bar while the song or drums play (outlined until then), or as the Resume point while paused.
+- **Scroll while paused, then Resume**: AutoScroll carries on from the line now under the header.
+
 ### Song Rider Pro: floating AutoScroll controls
 While AutoScroll is on, a small floating Pause/Resume and Stop pair sits at the bottom left of the screen, so
 you can pause or stop without scrolling back up to the header. It does exactly what the header's AutoScroll

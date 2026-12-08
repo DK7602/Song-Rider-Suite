@@ -809,6 +809,37 @@ await test('AutoScroll shows floating Pause/Resume and Stop that stay on screen 
   await ctx.close();
 });
 
+await test('Full Song View: the header stays pinned and AutoScroll starts on the line under it; tap a line to move on, scroll while paused to resume elsewhere', async () => {
+  const { ctx, page } = await device(browser, null, { phone: true });
+  // Tap where the button is: page.click() scrolls the page first, even for a pinned or floating element.
+  const tap = async (sel) => { const r = await page.locator(sel).boundingBox(); await page.mouse.click(r.x + r.width / 2, r.y + r.height / 2); };
+  await open(page);
+  await typeFull(page, Array.from({ length: 30 }, (_, i) => `line ${i + 1} of the song`).join('\n\n')); await blur(page); await sleep(400);
+  // Scroll so line 17 is the first line under the header.
+  await page.evaluate(() => { const a = document.querySelectorAll('.fullLineAnchor')[16]; scrollTo(0, scrollY + a.getBoundingClientRect().top - document.querySelector('.sheetHeader').getBoundingClientRect().height - 6); });
+  await sleep(300);
+  const hdr = await page.evaluate(() => { const r = document.querySelector('.sheetHeader').getBoundingClientRect(); return { top: Math.round(r.top), bottom: Math.round(r.bottom), y: scrollY }; });
+  assert.ok(hdr.y > 600 && hdr.top === 0, `header pinned at the top while scrolled into the song: ${JSON.stringify(hdr)}`);
+  const active = () => page.evaluate(() => { const rows = [...document.querySelectorAll('.fullPerfRow')]; const i = rows.findIndex((r) => r.classList.contains('fullPerfActive')); return { i, box: i < 0 ? -1 : [...rows[i].querySelectorAll('.fullPerfBox')].findIndex((b) => b.classList.contains('tick')), top: i < 0 ? null : Math.round(rows[i].getBoundingClientRect().top) }; });
+  await tap('#srpHeaderAutoScroll');
+  await page.waitForFunction(() => document.querySelector('.fullPerfRow.fullPerfActive'), null, { timeout: 5000 });
+  let a = await active();
+  assert.equal(a.i, 16, 'starts on line 17'); assert.ok(a.top >= hdr.bottom && a.top < hdr.bottom + 40, `line 17 sits right under the header: ${JSON.stringify(a)}`);
+  // Tap another line (no music playing): AutoScroll goes there now, on beat 1.
+  await page.evaluate(() => { const r = document.querySelectorAll('.fullPerfRow')[22]; r.scrollIntoView({ block: 'center' }); r.click(); });
+  a = await active(); assert.deepEqual([a.i, a.box], [22, 0], 'tapped line, beat 1');
+  // Pause, scroll to line 6, resume: carries on from line 6.
+  await tap('#srpFloatAutoBtn'); await sleep(200);
+  await page.evaluate(() => { const r = document.querySelectorAll('.fullPerfRow')[5]; scrollTo(0, scrollY + r.getBoundingClientRect().top - document.querySelector('.sheetHeader').getBoundingClientRect().bottom - 10); });
+  await sleep(300);
+  await tap('#srpFloatAutoBtn'); await sleep(300);
+  a = await active(); assert.deepEqual([a.i, a.box], [5, 0], 'resumes on the line scrolled to');
+  await tap('#srpFloatAutoStop'); await sleep(300);
+  assert.equal(await page.evaluate(() => document.querySelectorAll('.fullPerfRow').length), 0, 'back to the editor');
+  noErrors(page);
+  await ctx.close();
+});
+
 await test('Link SRP signed in on a phone, coming from an empty Chord Rider: explains, lists the projects, links, follows into CRP, unlinks', async () => {
   const user = await newUser();
   const songId = `song-${uniq()}`;

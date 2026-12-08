@@ -3637,6 +3637,8 @@ lastChordRaw: "",
   autoScrollPaused: false,
   autoScrollPausedUiTick8: 0,
   autoScrollPausedAt: 0,
+  autoScrollPausedViewTop: 0,
+  fullPerfQueuedLine: null,
   autoScrollArmTimer: 0,
   autoScrollArmed: false,
   playCardIndex: null,
@@ -4144,6 +4146,40 @@ function getFullPerfScrollHost(){
   return el?.sheetBody || document.getElementById("sheetBody") || document.scrollingElement || document.documentElement;
 }
 
+// Bottom edge (viewport px) of the pinned Full Song View header; lines under it are not "in view".
+function fullStickyHeaderBottom(){
+  const h = document.querySelector(".sheetHeader.srpStickyFull");
+  if(!h) return 0;
+  const r = h.getBoundingClientRect();
+  return r.height ? Math.max(0, Math.min(window.innerHeight, Math.round(r.bottom))) : 0;
+}
+
+// Full Song View editor: the first lyric line (as the AutoScroll rows count them) whose top is at or
+// below the pinned header, from the anchors the syllable overlay places on every such line.
+function editorStartLineFromViewport(){
+  const anchors = Array.from(document.querySelectorAll(".fullLineAnchor"));
+  if(!anchors.length) return null;
+  const topEdge = fullStickyHeaderBottom() + 4;
+  let ord = anchors.findIndex(a => a.getBoundingClientRect().top >= topEdge);
+  if(ord < 0) ord = anchors.length - 1;
+  return { ord, total: anchors.length };
+}
+
+// Put an AutoScroll row just below the pinned header (no animation: this is where AutoScroll starts).
+function placeFullPerfRowAtTop(rowEl){
+  if(!rowEl) return;
+  const host = getFullPerfScrollHost();
+  const integrated = document.documentElement.classList.contains("crp-integrated");
+  const gap = 10;
+  if(integrated){
+    const top = (window.scrollY || document.documentElement.scrollTop || 0) + rowEl.getBoundingClientRect().top - (fullStickyHeaderBottom() + gap);
+    window.scrollTo(0, Math.max(0, Math.round(top)));
+  }else if(host){
+    const top = host.scrollTop + rowEl.getBoundingClientRect().top - (host.getBoundingClientRect().top + gap);
+    host.scrollTop = Math.max(0, Math.round(top));
+  }
+}
+
 function findFirstVisibleFullPerfLineIndex(){
   const host = getFullPerfScrollHost();
   const items = Array.isArray(state.fullPerfItems) ? state.fullPerfItems : [];
@@ -4155,8 +4191,10 @@ function findFirstVisibleFullPerfLineIndex(){
   const hostRect = integrated
     ? {top:0,bottom:window.innerHeight,left:0,right:window.innerWidth,height:window.innerHeight,width:window.innerWidth}
     : host.getBoundingClientRect();
-  const viewTopScroll = integrated ? (window.scrollY || document.documentElement.scrollTop || 0) : host.scrollTop;
-  const viewBottomScroll = viewTopScroll + (integrated ? window.innerHeight : (host.clientHeight || (hostRect.bottom - hostRect.top) || 0));
+  const pageTop = integrated ? (window.scrollY || document.documentElement.scrollTop || 0) : host.scrollTop;
+  const viewBottomScroll = pageTop + (integrated ? window.innerHeight : (host.clientHeight || (hostRect.bottom - hostRect.top) || 0));
+  // Lines under the pinned Full Song View header are not in view.
+  const viewTopScroll = pageTop + (integrated ? fullStickyHeaderBottom() : 0);
 
   const pad = 6; // small tolerance so we don't pick a barely-visible previous line
 
@@ -4209,7 +4247,9 @@ function findStartFullPerfLineIndexFromViewport(){
   // Pick a point a bit below the top of the visible area (and away from edges).
   // NOTE: host is below fixed headers; hr.top is already viewport-correct.
   const x = clamp(Math.round(hr.left + Math.min(40, (hr.width||1)/4)), 0, window.innerWidth - 1);
-  const y = clamp(Math.round(hr.top  + 14), 0, window.innerHeight - 1);
+  // (integrated: the page scrolls, so sample just below the pinned header instead)
+  const integratedView = document.documentElement.classList.contains("crp-integrated");
+  const y = clamp(Math.round((integratedView ? fullStickyHeaderBottom() : hr.top) + 14), 0, window.innerHeight - 1);
 
   let el = document.elementFromPoint(x, y);
   if(el){
@@ -4241,7 +4281,7 @@ function scrollFullPerfRowIntoView(rowEl){
 
     // Keep a safe margin so the highlighted text is never clipped
     // (especially in landscape).
-    const marginTop = integrated ? Math.max(72, getHeaderBottomY()+12) : 80;
+    const marginTop = integrated ? Math.max(72, getHeaderBottomY()+12, fullStickyHeaderBottom()+12) : 80;
     const marginBot = 120;
 
     let delta = 0;
@@ -4263,6 +4303,44 @@ function scrollFullPerfRowIntoView(rowEl){
   }catch{
     try{ rowEl.scrollIntoView({ block:"center", behavior:"smooth" }); }catch{}
   }
+}
+
+function clearFullPerfQueuedLine(){
+  state.fullPerfQueuedLine = null;
+  document.querySelectorAll(".fullPerfRow.fullPerfQueued").forEach(r => r.classList.remove("fullPerfQueued"));
+}
+
+// Tap a line while AutoScroll is on to carry on from it: paused -> it is where Resume starts; running with
+// music -> it starts on the next bar (marked until then); running silently -> it starts now, on beat 1.
+function chooseFullPerfLine(i){
+  if(!state.autoScrollOn || !state.fullPerfMode || state.fullPerfInitPending) return;
+  const items = Array.isArray(state.fullPerfItems) ? state.fullPerfItems : [];
+  const item = items[i];
+  if(!item) return;
+  clearFullPerfQueuedLine();
+  if(state.autoScrollPaused){
+    state.fullPerfLineIndex = i;
+    clearFullPerfTick();
+    const box = item.boxes?.[0];
+    item.rowEl?.classList.add("fullPerfActive");
+    box?.classList.add("tick");
+    state.fullPerfLastEls = [box, item.rowEl].filter(Boolean);
+    state.autoScrollPausedViewTop = fullPerfViewTop();
+    return;
+  }
+  let linkedPlaying = false;
+  try{ linkedPlaying = !!(window.__SRP_LINKED_PLAYING || getLinkedPlaybackTiming()?.playing); }catch{}
+  if(linkedPlaying || state.instrumentOn || state.drumsOn || state.audioSyncOn){
+    if(i === state.fullPerfLineIndex) return;
+    state.fullPerfQueuedLine = i;
+    item.rowEl?.classList.add("fullPerfQueued");
+    return;
+  }
+  state.fullPerfLineIndex = i;
+  clearFullPerfTick();
+  state.fullPerfClockStartMs = performance.now();
+  state.fullPerfLastBeat4 = -1;
+  try{ applyFullPerfTick(); }catch{}
 }
 
 function advanceFullPerfLine(){
@@ -4307,9 +4385,13 @@ function applyFullPerfTick(){
 
   // New line every 4 beats (when beat cycles back to 0)
   if(beat4 === 0 && prevBeat4 !== -1){
-    // Only advance if we already highlighted something previously
-    // (prevents skipping first line on engage)
-    if(state.fullPerfLastEls && state.fullPerfLastEls.length){
+    if(Number.isInteger(state.fullPerfQueuedLine) && items[state.fullPerfQueuedLine]){
+      // A line tapped while music plays starts on the next bar.
+      state.fullPerfLineIndex = state.fullPerfQueuedLine;
+      clearFullPerfQueuedLine();
+    }else if(state.fullPerfLastEls && state.fullPerfLastEls.length){
+      // Only advance if we already highlighted something previously
+      // (prevents skipping first line on engage)
       advanceFullPerfLine();
     }
   }
@@ -8253,12 +8335,26 @@ function updateAutoScrollButtons(){
   refreshIntegratedBrandRiding();
 }
 
+// Where the Full Song View is scrolled to (page in the suite, the sheet body on its own).
+function fullPerfViewTop(){
+  if(document.documentElement.classList.contains("crp-integrated")) return window.scrollY || document.documentElement.scrollTop || 0;
+  return Number(getFullPerfScrollHost()?.scrollTop) || 0;
+}
+
 function pauseAutoScroll(){
   if(!state.autoScrollOn || state.autoScrollPaused) return;
 
   state.autoScrollPaused = true;
   state.autoScrollPausedUiTick8 = uiTick8();
   state.autoScrollPausedAt = performance.now();
+  state.autoScrollPausedViewTop = fullPerfViewTop();
+  // If AutoScroll was still gliding to the next line, note where it settles (unless the user is scrolling),
+  // so that glide does not count as "scrolled to another line" on Resume.
+  const settleMs = (Number(state.fullPerfProgramScrollUntil) || 0) - Date.now();
+  if(settleMs > 0) setTimeout(() => {
+    if(state.autoScrollPaused && Date.now() >= (Number(state.fullPerfUserScrollUntil) || 0)) state.autoScrollPausedViewTop = fullPerfViewTop();
+  }, settleMs + 50);
+  if(Number.isInteger(state.fullPerfQueuedLine)){ const q = state.fullPerfQueuedLine; clearFullPerfQueuedLine(); chooseFullPerfLine(q); }
 
   if(state.currentSection === "Full" && state.fullPerfMode){
     if(state.fullPerfClockStartMs){
@@ -8281,6 +8377,11 @@ function resumeAutoScrollNow(){
     state.fullPerfBeatMs = Math.round((60 / clamp(Number(state.bpm)||95, 40, 260)) * 1000);
     state.fullPerfLastBeat4 = -1;
     state.fullPerfPausedElapsedMs = 0;
+    // Scrolled to another line while paused: carry on from the line now at the top (beat 1).
+    if(Math.abs(fullPerfViewTop() - (Number(state.autoScrollPausedViewTop) || 0)) > 40){
+      state.fullPerfLineIndex = findStartFullPerfLineIndexFromViewport();
+      clearFullPerfTick();
+    }
   }else{
     state.autoScrollTickOffset = state.tick8 - frozenUiTick8;
     state.lastAutoBar = Math.floor(Math.max(0, frozenUiTick8) / 8);
@@ -8320,6 +8421,7 @@ function handleAutoScrollPrimaryAction(){
 
 function setAutoScroll(on){
   if(!on) clearAutoScrollArm();
+  state.fullPerfQueuedLine = null;
   state.autoScrollOn = !!on;
   state.autoScrollPaused = false;
   state.autoScrollPausedUiTick8 = 0;
@@ -8334,6 +8436,9 @@ function setAutoScroll(on){
       const prevScrollTop = document.documentElement.classList.contains('crp-integrated')
         ? (window.scrollY || document.documentElement.scrollTop || 0)
         : (Number(prevScrollHost?.scrollTop) || 0);
+      // The beat rows are laid out differently from the editor, so note which lyric line is at the top
+      // of the screen (below the pinned header) now, and start AutoScroll on that line.
+      const editorStart = state.fullPerfMode ? null : editorStartLineFromViewport();
 
       state.fullPerfMode = true;
       state.fullPerfInitPending = true;
@@ -8360,7 +8465,17 @@ function setAutoScroll(on){
           state.fullPerfUserScrollUntil = 0;
           state.fullPerfLockLineUntil = Date.now() + 650; // prevent scroll handler from overriding during engage
           state.fullPerfProgramScrollUntil = Date.now() + 900; // ignore restore/render scroll events
-          state.fullPerfLineIndex = findStartFullPerfLineIndexFromViewport();
+          const perfItems = Array.isArray(state.fullPerfItems) ? state.fullPerfItems : [];
+          if(editorStart && editorStart.total === perfItems.length && perfItems[editorStart.ord]){
+            state.fullPerfLineIndex = editorStart.ord;
+            // Header pinned (scrolled into the song): the start line goes right under it, where the user left it.
+            // At the top of the page, only scroll if the line ended up out of view.
+            const row = perfItems[editorStart.ord].rowEl, rr = row?.getBoundingClientRect();
+            const pinned = (document.querySelector(".sheetHeader.srpStickyFull")?.getBoundingClientRect().top ?? 1) <= 1;
+            if(rr && (pinned || rr.top < fullStickyHeaderBottom() + 8 || rr.bottom > window.innerHeight - 120)) placeFullPerfRowAtTop(row);
+          }else{
+            state.fullPerfLineIndex = findStartFullPerfLineIndexFromViewport();
+          }
           state.fullPerfInitPending = false;
           clearFullPerfTick();
 
@@ -8809,8 +8924,15 @@ function refreshFullSectionSyllableOverlay(ta, overlay){
     if(_fullPerf_isChordLine(lyric)) return;
 
     lineNo++;
+    const rr = row.getBoundingClientRect();
+    // Invisible anchor on every line AutoScroll turns into a beat row, so AutoScroll can start on the
+    // line that is at the top of the screen (see editorStartLineFromViewport).
+    const anchor = document.createElement("span");
+    anchor.className = "fullLineAnchor";
+    anchor.setAttribute("aria-hidden", "true");
+    anchor.style.cssText = `position:absolute;left:0;width:0;height:0;overflow:hidden;pointer-events:none;top:${Math.round(rr.top - overlayRect.top)}px;`;
+    overlay.appendChild(anchor);
     if(padLeft >= 7){
-      const rr = row.getBoundingClientRect();
       const num = document.createElement("span");
       num.className = "fullLineNo";
       num.textContent = String(lineNo);
@@ -10093,6 +10215,8 @@ function renderSheetTitleBar(){
     sheetHeader.style.paddingTop = "12px";
     sheetHeader.style.paddingBottom = "12px";
     sheetHeader.style.minHeight = (state.currentSection === "Full") ? "46px" : "58px";
+    // Full Song View: pinned while the lyrics scroll (see .srpStickyFull in index.html).
+    sheetHeader.classList.toggle("srpStickyFull", state.currentSection === "Full");
   }
 
   // clear
@@ -10946,6 +11070,9 @@ if(state.currentSection === "Full"){
         const beats = _fullPerf_computeBeats(t);
         const row = document.createElement("div");
         row.className = "fullPerfRow";
+        const rowIndex = items.length;
+        row.title = "Tap to carry on AutoScroll from this line";
+        row.addEventListener("click", () => chooseFullPerfLine(rowIndex));
 
         const boxes = [];
         for(let i=0;i<4;i++){
