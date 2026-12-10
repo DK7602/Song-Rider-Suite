@@ -8822,6 +8822,48 @@ function _fullBeatBoundaryCharIndexes(rawLine){
     .slice(0,3);
 }
 
+// The overlay (line numbers, beat lines, syllable counts, AutoScroll anchors) is measured at the textarea's
+// width. When that width changes (phone rotated, window resized, side panel) or fonts finish loading, the
+// lyrics wrap differently, so re-measure; otherwise everything lines up with the old wrapping.
+let fullOverlayResizeObs = null, fullOverlayRaf = 0;
+const fullOverlayPending = new Set();
+function refreshFullTextareaLayout(ta){
+  if(!ta || !ta.isConnected) return;
+  autosizeTextarea(ta);
+  refreshFullSectionSyllableOverlay(ta, ta.parentElement?.querySelector(".fullSectionSyllableOverlay"));
+}
+function scheduleFullOverlayRefresh(ta){
+  if(ta) fullOverlayPending.add(ta);
+  if(fullOverlayRaf) return;
+  fullOverlayRaf = requestAnimationFrame(() => {
+    fullOverlayRaf = 0;
+    const list = fullOverlayPending.size ? Array.from(fullOverlayPending) : Array.from(document.querySelectorAll("textarea.fullSectionText"));
+    fullOverlayPending.clear();
+    list.forEach(refreshFullTextareaLayout);
+  });
+}
+function watchFullTextareaWidth(ta){
+  if(!ta || typeof ResizeObserver !== "function") return;
+  if(!fullOverlayResizeObs){
+    fullOverlayResizeObs = new ResizeObserver((entries) => {
+      for(const entry of entries){
+        const t = entry.target;
+        if(!t.isConnected){ fullOverlayResizeObs.unobserve(t); continue; }
+        // Only a width other than the one the overlay was measured at changes the wrapping
+        // (height changes from autosize are ignored).
+        const ov = t.parentElement?.querySelector(".fullSectionSyllableOverlay");
+        if(ov && Number(ov.dataset.measuredWidth) !== Math.round(t.getBoundingClientRect().width)) scheduleFullOverlayRefresh(t);
+      }
+    });
+  }
+  fullOverlayResizeObs.observe(ta);
+}
+try{
+  document.fonts?.ready?.then(() => scheduleFullOverlayRefresh());
+  document.fonts?.addEventListener?.("loadingdone", () => scheduleFullOverlayRefresh());
+}catch{}
+window.addEventListener("orientationchange", () => setTimeout(() => scheduleFullOverlayRefresh(), 250));
+
 function refreshFullSectionSyllableOverlay(ta, overlay){
   if(!ta || !overlay) return;
   const text = String(ta.value || "").replace(/\r\n/g,"\n").replace(/\r/g,"\n");
@@ -8831,6 +8873,8 @@ function refreshFullSectionSyllableOverlay(ta, overlay){
   let cs;
   try{ cs = getComputedStyle(ta); }catch{ cs = null; }
   if(!cs) return;
+
+  overlay.dataset.measuredWidth = String(Math.round(ta.getBoundingClientRect().width));
 
   // Build an invisible textarea-width mirror so browser wrapping—not a
   // character-width estimate—decides where lyric text, beat boundaries, and
@@ -11297,6 +11341,7 @@ if(state.currentSection === "Full"){
     textWrap.appendChild(ta);
     textWrap.appendChild(syllOverlay);
     refreshFullSectionSyllableOverlay(ta, syllOverlay);
+    watchFullTextareaWidth(ta);
     ta.addEventListener("focus", () => {
       lastLyricsTextarea = ta;
       refreshRhymesFromActive();

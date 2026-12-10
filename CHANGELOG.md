@@ -53,6 +53,13 @@
 - The sounds are served by the app itself and kept on the device after first use, so they load faster
   and work offline. The old General MIDI sounds remain as an automatic backup.
 
+### Song Rider Pro: Full Song View lines up after rotating the phone
+The line numbers, beat lines and syllable counts in Full Song View were measured once, at the width the
+lyrics box had when it was drawn. After turning a phone or tablet sideways (or resizing a computer window)
+the lyrics re-wrapped but the markers kept the old positions, so they drifted below their lines. They are now
+re-measured whenever the box changes width and once fonts finish loading. The box's height follows too, and
+AutoScroll's start line (which uses the same measurements) stays right.
+
 ### Song Rider Pro: start AutoScroll on any line
 - **The Full Song View header stays pinned** at the top while you scroll (AutoScroll, Play, +, delete).
 - **AutoScroll starts on the line under the header**: scroll to the line you want and tap ↕. Before, it worked

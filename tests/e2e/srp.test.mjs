@@ -840,6 +840,30 @@ await test('Full Song View: the header stays pinned and AutoScroll starts on the
   await ctx.close();
 });
 
+await test('Full Song View: line numbers, beat lines and syllable counts follow the text after the phone is rotated (and back)', async () => {
+  const { ctx, page } = await device(browser, null, { phone: true, ctx: { viewport: { width: 412, height: 915 } } });
+  await open(page);
+  await typeFull(page, 'Donald Eugene Fitch of the wild wild west\n\nI gotta mean itch to get a few verses off my chest\n\nYou could write a book, but I already know the story\n\nGrew up quick, hard things hit, what a test'); await blur(page); await sleep(300);
+  // Where each lyric line really starts at the textarea's current width (a fresh mirror), vs the line numbers.
+  const check = () => page.evaluate(() => {
+    const ta = document.querySelector('textarea.fullSectionText'), cs = getComputedStyle(ta), m = document.createElement('div');
+    for (const k of ['boxSizing', 'paddingTop', 'paddingRight', 'paddingBottom', 'paddingLeft', 'borderTopWidth', 'borderRightWidth', 'borderBottomWidth', 'borderLeftWidth', 'fontFamily', 'fontSize', 'fontWeight', 'letterSpacing', 'lineHeight']) m.style[k] = cs[k];
+    Object.assign(m.style, { position: 'absolute', visibility: 'hidden', whiteSpace: 'pre-wrap', overflowWrap: 'break-word', wordBreak: 'break-word', borderStyle: 'solid', width: `${ta.getBoundingClientRect().width}px`, left: '0', top: '0' });
+    const rows = ta.value.split('\n').map((l) => { const d = document.createElement('div'); d.style.minHeight = cs.lineHeight; d.textContent = l; m.appendChild(d); return [l, d]; });
+    document.body.appendChild(m); const mr = m.getBoundingClientRect();
+    const want = rows.filter(([l]) => l.trim()).map(([, d]) => Math.round(d.getBoundingClientRect().top - mr.top)); m.remove();
+    const ov = ta.parentElement.querySelector('.fullSectionSyllableOverlay'), orr = ov.getBoundingClientRect();
+    return { want, got: [...ov.querySelectorAll('.fullLineNo')].map((n) => Math.round(n.getBoundingClientRect().top - orr.top)) };
+  });
+  let r = await check(); assert.deepEqual(r.got, r.want, 'portrait');
+  await page.setViewportSize({ width: 915, height: 412 }); await sleep(500);
+  r = await check(); assert.deepEqual(r.got, r.want, 'landscape');
+  await page.setViewportSize({ width: 412, height: 915 }); await sleep(500);
+  r = await check(); assert.deepEqual(r.got, r.want, 'back to portrait');
+  noErrors(page);
+  await ctx.close();
+});
+
 await test('Link SRP signed in on a phone, coming from an empty Chord Rider: explains, lists the projects, links, follows into CRP, unlinks', async () => {
   const user = await newUser();
   const songId = `song-${uniq()}`;
