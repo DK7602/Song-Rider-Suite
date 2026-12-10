@@ -4165,15 +4165,29 @@ function editorStartLineFromViewport(){
   return { ord, total: anchors.length };
 }
 
-// Put an AutoScroll row just below the pinned header (no animation: this is where AutoScroll starts).
+// Page scroll position at which the Full Song View header reaches the top of the screen and stays pinned
+// there (its resting place is the top of #sheetBody, which it leads). 0 when there is no pinned header.
+function fullHeaderPinScrollY(){
+  const h = document.querySelector(".sheetHeader.srpStickyFull");
+  const parent = h?.parentElement;
+  if(!h || !parent) return 0;
+  const pcs = getComputedStyle(parent), hcs = getComputedStyle(h);
+  const y = parent.getBoundingClientRect().top + (window.scrollY || document.documentElement.scrollTop || 0)
+    + (parseFloat(pcs.paddingTop) || 0) + (parseFloat(pcs.borderTopWidth) || 0) + (parseFloat(hcs.marginTop) || 0);
+  return Math.max(0, Math.round(y));
+}
+
+// Put an AutoScroll row just below the header, with the header pinned at the top of the screen
+// (no animation: this is where AutoScroll starts).
 function placeFullPerfRowAtTop(rowEl){
   if(!rowEl) return;
   const host = getFullPerfScrollHost();
   const integrated = document.documentElement.classList.contains("crp-integrated");
   const gap = 10;
   if(integrated){
-    const top = (window.scrollY || document.documentElement.scrollTop || 0) + rowEl.getBoundingClientRect().top - (fullStickyHeaderBottom() + gap);
-    window.scrollTo(0, Math.max(0, Math.round(top)));
+    const headerH = Math.round(document.querySelector(".sheetHeader.srpStickyFull")?.getBoundingClientRect().height || 0);
+    const rowDocTop = (window.scrollY || document.documentElement.scrollTop || 0) + rowEl.getBoundingClientRect().top;
+    window.scrollTo(0, Math.max(fullHeaderPinScrollY(), Math.round(rowDocTop - headerH - gap)));
   }else if(host){
     const top = host.scrollTop + rowEl.getBoundingClientRect().top - (host.getBoundingClientRect().top + gap);
     host.scrollTop = Math.max(0, Math.round(top));
@@ -4294,7 +4308,8 @@ function scrollFullPerfRowIntoView(rowEl){
     if(Math.abs(delta) > 2){
       state.fullPerfProgramScrollUntil = Date.now() + 700;
       if(integrated){
-        const top=Math.max(0,(window.scrollY||document.documentElement.scrollTop||0)+delta);
+        // Never above the point where the Full Song View header is pinned: it stays at the top during AutoScroll.
+        const top=Math.max(fullHeaderPinScrollY(),(window.scrollY||document.documentElement.scrollTop||0)+delta);
         window.scrollTo({top,behavior:"smooth"});
       }else{
         host.scrollTo({ top: Math.max(0, host.scrollTop + delta), behavior: "smooth" });
@@ -8468,14 +8483,12 @@ function setAutoScroll(on){
           const perfItems = Array.isArray(state.fullPerfItems) ? state.fullPerfItems : [];
           if(editorStart && editorStart.total === perfItems.length && perfItems[editorStart.ord]){
             state.fullPerfLineIndex = editorStart.ord;
-            // Header pinned (scrolled into the song): the start line goes right under it, where the user left it.
-            // At the top of the page, only scroll if the line ended up out of view.
-            const row = perfItems[editorStart.ord].rowEl, rr = row?.getBoundingClientRect();
-            const pinned = (document.querySelector(".sheetHeader.srpStickyFull")?.getBoundingClientRect().top ?? 1) <= 1;
-            if(rr && (pinned || rr.top < fullStickyHeaderBottom() + 8 || rr.bottom > window.innerHeight - 120)) placeFullPerfRowAtTop(row);
           }else{
             state.fullPerfLineIndex = findStartFullPerfLineIndexFromViewport();
           }
+          // The header goes to the top of the screen and stays there for the whole of AutoScroll, with the
+          // start line right under it.
+          placeFullPerfRowAtTop(perfItems[state.fullPerfLineIndex]?.rowEl);
           state.fullPerfInitPending = false;
           clearFullPerfTick();
 

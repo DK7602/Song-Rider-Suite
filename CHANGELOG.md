@@ -53,6 +53,13 @@
 - The sounds are served by the app itself and kept on the device after first use, so they load faster
   and work offline. The old General MIDI sounds remain as an automatic backup.
 
+### Song Rider Pro: the Full Song View header stays at the top for all of AutoScroll
+Starting AutoScroll from the top of the page (or in landscape, where the header sits below the setup panel) left
+the header part way down the screen, and when AutoScroll looped back to line 1 it scrolled the header back down
+off the top. AutoScroll now brings the header to the top of the screen as it starts, with the start line right
+under it, and never scrolls above that point, so the header stays at the top until you stop. There is room after
+the last line, so a short song pins the same way and its last lines can come up under the header.
+
 ### Song Rider Pro: Full Song View lines up after rotating the phone
 The line numbers, beat lines and syllable counts in Full Song View were measured once, at the width the
 lyrics box had when it was drawn. After turning a phone or tablet sideways (or resizing a computer window)

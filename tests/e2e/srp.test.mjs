@@ -840,6 +840,46 @@ await test('Full Song View: the header stays pinned and AutoScroll starts on the
   await ctx.close();
 });
 
+await test('Full Song View: AutoScroll started from the top of the page brings the header to the top and keeps it there, through the loop back to line 1 (portrait and landscape)', async () => {
+  for (const viewport of [{ width: 412, height: 915 }, { width: 915, height: 412 }]) {
+    const { ctx, page } = await device(browser, null, { phone: true, ctx: { viewport } });
+    const where = `${viewport.width}x${viewport.height}`;
+    await open(page);
+    await page.fill('#bpmInput', '240'); await page.dispatchEvent('#bpmInput', 'change'); await page.dispatchEvent('#bpmInput', 'blur');
+    await typeFull(page, Array.from({ length: 5 }, (_, i) => `line ${i + 1} of the song`).join('\n\n')); await blur(page); await sleep(300);
+    // From the top of the page (the header is part way down, or off screen in landscape): bring the button into view and tap it.
+    await page.evaluate(() => { scrollTo(0, 0); const r = document.querySelector('#srpHeaderAutoScroll').getBoundingClientRect(); if (r.bottom > innerHeight) scrollTo(0, r.bottom - innerHeight + 20); });
+    await sleep(300);
+    assert.ok(await page.evaluate(() => document.querySelector('.sheetHeader').getBoundingClientRect().top > 0), `${where}: the header starts below the top of the screen`);
+    const b = await page.locator('#srpHeaderAutoScroll').boundingBox(); await page.mouse.click(b.x + b.width / 2, b.y + b.height / 2);
+    await page.waitForFunction(() => document.querySelector('.fullPerfRow.fullPerfActive'), null, { timeout: 5000 });
+    const seen = [];
+    let looped = false;
+    for (let k = 0; k < 45 && !looped; k++) {
+      await sleep(200);
+      const s = await page.evaluate(async () => {
+        const y0 = scrollY; await new Promise((r) => setTimeout(r, 90));
+        const h = document.querySelector('.sheetHeader').getBoundingClientRect(), rows = [...document.querySelectorAll('.fullPerfRow')];
+        const i = rows.findIndex((r) => r.classList.contains('fullPerfActive')), rr = rows[i]?.getBoundingClientRect();
+        return { i, settled: scrollY === y0, hdrTop: Math.round(h.top), hdrBottom: Math.round(h.bottom), rowTop: rr ? Math.round(rr.top) : null, rowBottom: rr ? Math.round(rr.bottom) : null, vh: innerHeight };
+      });
+      assert.equal(s.hdrTop, 0, `${where}: the header left the top of the screen on line ${s.i + 1}: ${JSON.stringify(s)} after ${seen}`);
+      // (While the page glides to the next line, that line can pass under the header; check it once the page is still.)
+      if (s.settled) assert.ok(s.rowTop >= s.hdrBottom && s.rowBottom <= s.vh, `${where}: line ${s.i + 1} is under the header and on screen: ${JSON.stringify(s)} after ${seen}`);
+      if (seen.length && s.i < seen[seen.length - 1]) looped = true;
+      seen.push(s.i);
+    }
+    assert.equal(seen[0], 0, `${where}: starts on line 1 (${seen})`);
+    await sleep(900);
+    const end = await page.evaluate(() => { const h = document.querySelector('.sheetHeader').getBoundingClientRect(), r = document.querySelector('.fullPerfRow.fullPerfActive').getBoundingClientRect(); return { hdrTop: Math.round(h.top), hdrBottom: Math.round(h.bottom), rowTop: Math.round(r.top), rowBottom: Math.round(r.bottom), vh: innerHeight }; });
+    assert.ok(end.hdrTop === 0 && end.rowTop >= end.hdrBottom && end.rowBottom <= end.vh, `${where}: after the loop the header is still at the top with the playing line under it: ${JSON.stringify(end)}`);
+    assert.ok(looped && seen.includes(4), `${where}: played through to line 5 and looped back to line 1 (${seen})`);
+    await page.locator('#srpFloatAutoStop').evaluate((e) => e.click()); await sleep(200);
+    noErrors(page);
+    await ctx.close();
+  }
+});
+
 await test('Full Song View: line numbers, beat lines and syllable counts follow the text after the phone is rotated (and back)', async () => {
   const { ctx, page } = await device(browser, null, { phone: true, ctx: { viewport: { width: 412, height: 915 } } });
   await open(page);
