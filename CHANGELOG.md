@@ -53,6 +53,12 @@
 - The sounds are served by the app itself and kept on the device after first use, so they load faster
   and work offline. The old General MIDI sounds remain as an automatic backup.
 
+### Song Rider Pro: a song opened from the archive shows its name in the Projects box
+Opening a song from the Completed Projects Archive put its name in the toolbar row next to the Archive button,
+where a long name wrapped and showed behind the buttons, while the Projects box still said "Projects". The name
+now shows in the Projects box, as it does for any other song (a long name ends in "…"), and the toolbar row
+stays clear.
+
 ### Song Rider Pro: the Full Song View header stays at the top for all of AutoScroll
 Starting AutoScroll from the top of the page (or in landscape, where the header sits below the setup panel) left
 the header part way down the screen, and when AutoScroll looped back to line 1 it scrolled the header back down

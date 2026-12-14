@@ -297,7 +297,6 @@ saveBtn: $("saveBtn"),
   exportBtn: $("exportBtn"),
   notesBtn: $("notesBtn"),
   archiveBtn: $("archiveBtn"),
-  archiveLoadedName: $("archiveLoadedName"),
   archiveModal: $("archiveModal"),
   archiveCloseBtn: $("archiveCloseBtn"),
   archiveSortSelect: $("archiveSortSelect"),
@@ -12993,20 +12992,6 @@ function getArchivedProjects(){
   return ensureLibrary().list.filter(p => p && p.archived);
 }
 
-function renderArchiveLoadedName(){
-  if(!el.archiveLoadedName) return;
-  const project = state.project && normalizeProject(deepClone(state.project));
-  const show = !!(project && project.archived);
-  if(!show){
-    el.archiveLoadedName.textContent = "";
-    el.archiveLoadedName.style.display = "none";
-    return;
-  }
-  el.archiveLoadedName.textContent = project.name || "Untitled";
-  el.archiveLoadedName.style.display = "inline-flex";
-  el.archiveLoadedName.title = project.name || "Untitled";
-}
-
 function renderProjectsDropdown(){
   const sort = getSavedProjectSort();
   if(el.sortSelect && el.sortSelect.value !== sort) el.sortSelect.value = sort;
@@ -13042,16 +13027,16 @@ function renderProjectsDropdown(){
   }
 
   if(el.projectPickerLabel){
-    const label = (state.project && !state.project.archived) ? (state.project.name || "Untitled") : "Projects";
-    el.projectPickerLabel.textContent = label;
-    el.projectPickerLabel.title = label;
+    // The open song's name, also when it was opened from the Completed Projects Archive.
+    const name = state.project ? (state.project.name || "Untitled") : "";
+    el.projectPickerLabel.textContent = name || "Projects";
+    el.projectPickerLabel.title = !name ? "Projects" : (state.project.archived ? `${name} (from the Completed Projects Archive)` : name);
   }
 
   if(el.projectSelect && state.project && !state.project.archived){
     el.projectSelect.value = state.project.id || "";
   }
 
-  renderArchiveLoadedName();
   renderProjectModal();
 }
 
@@ -14105,7 +14090,6 @@ function wireAudioProgressControl(){
 
   function renderAll(){
   renderProjectsDropdown();
-  renderArchiveLoadedName();
   renderTabs();
   renderSheet();
   renderRecordings();

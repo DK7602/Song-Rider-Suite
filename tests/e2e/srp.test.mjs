@@ -757,6 +757,43 @@ await test('the genre picker (between Archive and Undo) recolours syllable count
   await ctx.close();
 });
 
+await test('a song opened from the archive shows its name in the Projects box (not behind the toolbar buttons)', async () => {
+  const { ctx, page } = await device(browser, null, { phone: true });
+  await open(page);
+  const name = '1) Don 2026 Masterpiece (Dec 15)';
+  page.onDialog = (d) => (d.type() === 'prompt' ? d.accept(name) : d.accept());
+  await page.click('#newProjectBtn'); await sleep(400);
+  await typeFull(page, 'archived lyrics'); await blur(page); await sleep(300);
+  page.onDialog = (d) => (d.type() === 'prompt' ? d.accept('Other song') : d.accept());
+  await page.click('#newProjectBtn'); await sleep(400);
+  // Archive the first song, then open it from the archive.
+  await page.click('#archiveBtn'); await page.click('#archiveAddBtn'); await sleep(200);
+  await page.locator('#archiveAddList .archiveAddRow', { hasText: name }).click(); await sleep(300);
+  await page.click('#archiveAddBtn'); await sleep(200); // close the Add panel
+  await page.locator('#archiveList .archiveRow', { hasText: name }).click(); await sleep(500);
+  assert.equal(await fullText(page), 'archived lyrics', 'the archived song is open');
+  const box = await page.evaluate(() => {
+    const label = document.getElementById('projectPickerLabel'), btn = document.getElementById('projectPickerBtn');
+    const l = label.getBoundingClientRect(), b = btn.getBoundingClientRect(), row = document.getElementById('archiveBtn').parentElement;
+    return {
+      text: label.textContent, inside: l.left >= b.left && l.right <= b.right && l.top >= b.top && l.bottom <= b.bottom,
+      // Every visible thing in the toolbar row, in order: nothing (no song name) between Archive and the genre picker.
+      row: Array.from(row.children).filter((e) => getComputedStyle(e).display !== 'none' && !e.classList.contains('srp-action-spacer')).map((e) => e.id),
+      rowFits: row.scrollWidth <= row.clientWidth, rowText: row.innerText.includes('Masterpiece'),
+    };
+  });
+  assert.equal(box.text, name, 'the Projects box shows the archived song');
+  assert.ok(box.inside, 'the name stays inside the Projects box');
+  assert.deepEqual(box.row.slice(3, 6), ['archiveBtn', 'syllGenrePick', 'undoBtn'], 'nothing between Archive and the genre picker');
+  assert.ok(box.rowFits && !box.rowText, `the song name is not in the toolbar row: ${JSON.stringify(box)}`);
+  // Back to a song in Projects: the box shows that one.
+  await page.click('#projectPickerBtn'); await sleep(200);
+  await page.locator('#projectModal .archiveRow', { hasText: 'Other song' }).click(); await sleep(400);
+  assert.equal(await page.textContent('#projectPickerLabel'), 'Other song');
+  noErrors(page);
+  await ctx.close();
+});
+
 await test('Full Song View numbers each lyric line in the left margin (blank lines and chord rows are not counted)', async () => {
   const { ctx, page } = await device(browser, null, { phone: true });
   await open(page);

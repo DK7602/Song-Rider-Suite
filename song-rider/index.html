@@ -2196,7 +2196,6 @@ html.crp-integrated .sheetHeader{
 }
 html.crp-integrated .row{color:var(--srp-text)!important;}
 html.crp-integrated .hint,
-html.crp-integrated .archiveLoadedName,
 html.crp-integrated #nowPlaying,
 html.crp-integrated .fullPerfChordRow{color:var(--srp-muted)!important;}
 
@@ -3628,7 +3627,6 @@ html .fullSectionActions button.fullLyricsMic:focus-visible{outline:2px solid #e
           <button class="iconCircle" id="uploadAudioBtn" title="Upload audio or PDF">⬆️</button>
           <button class="exportBtn" id="exportBtn" title="Download a printable page of this song" aria-label="Download a printable page of this song">⬇️</button>
           <button class="iconCircle" id="archiveBtn" title="Completed Projects Archive">📁</button>
-          <span id="archiveLoadedName" class="archiveLoadedName" style="display:none;"></span>
           <button class="iconCircle" id="beat1Btn" title="Mark Beat 1 now (while MP3 plays)" style="display:none;">1</button>
           <span class="srp-action-spacer" aria-hidden="true"></span>
           <label class="syllGenrePick" id="syllGenrePick" title="Syllable colours by genre">
@@ -3829,7 +3827,7 @@ html .fullSectionActions button.fullLyricsMic:focus-visible{outline:2px solid #e
 
 <!-- pdf.mjs and lame.min.js are loaded by app.js on first use (PDF import / MP3 encoding). -->
 <!-- cache-buster -->
-<script src="./app.js?v=3.4.20"></script>
+<script src="./app.js?v=3.4.21"></script>
 <script src="../skins.js?v=3.5.0"></script>
 
 
