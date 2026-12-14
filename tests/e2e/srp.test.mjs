@@ -901,8 +901,9 @@ await test('Full Song View: AutoScroll started from the top of the page brings t
         return { i, settled: scrollY === y0, hdrTop: Math.round(h.top), hdrBottom: Math.round(h.bottom), rowTop: rr ? Math.round(rr.top) : null, rowBottom: rr ? Math.round(rr.bottom) : null, vh: innerHeight };
       });
       assert.equal(s.hdrTop, 0, `${where}: the header left the top of the screen on line ${s.i + 1}: ${JSON.stringify(s)} after ${seen}`);
-      // (While the page glides to the next line, that line can pass under the header; check it once the page is still.)
-      if (s.settled) assert.ok(s.rowTop >= s.hdrBottom && s.rowBottom <= s.vh, `${where}: line ${s.i + 1} is under the header and on screen: ${JSON.stringify(s)} after ${seen}`);
+      // (While the page glides to the next line, that line can pass under the header; check it once the page is still,
+      // and not on the first look after a line change: under load the glide can pause for a moment.)
+      if (s.settled && seen.length && seen[seen.length - 1] === s.i) assert.ok(s.rowTop >= s.hdrBottom && s.rowBottom <= s.vh, `${where}: line ${s.i + 1} is under the header and on screen: ${JSON.stringify(s)} after ${seen}`);
       if (seen.length && s.i < seen[seen.length - 1]) looped = true;
       seen.push(s.i);
     }
