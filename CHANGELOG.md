@@ -53,6 +53,19 @@
 - The sounds are served by the app itself and kept on the device after first use, so they load faster
   and work offline. The old General MIDI sounds remain as an automatic backup.
 
+### Home-screen widget for Android
+- **Song Rider Suite Widget** (`downloads/song-rider-suite-widget.apk`, about 2 MB): a Home-screen widget with
+  Chord Rider, Baby DAW and Song Rider circles over Track Master and Scale Rider bars. A tap opens the suite on
+  that page, in the installed suite app if there is one, else Chrome. Its settings pick which version of the
+  suite it opens (the Claude version by default) and offer "Add the widget to your Home screen".
+- **Drawn in your skin:** every skin's widget is drawn from the suite itself (panel background, buttons, gold
+  icons, Track Master bar and the skin's Scale Rider colour). Picking a skin in Appearance hands it to the widget;
+  when the widget shows another skin (first use, or a skin picked on another device) the suite asks "Match your
+  home-screen widget to …?" once, at the top of the page.
+- **New link:** `?scaleRider=1` opens Scale Rider (the widget's Scale Rider bar).
+- The manual has a "Home-screen widget (Android)" section with the download and install steps, and the iPhone
+  alternative (Shortcuts).
+
 ### Song Rider Pro: a song opened from the archive shows its name in the Projects box
 Opening a song from the Completed Projects Archive put its name in the toolbar row next to the Archive button,
 where a long name wrapped and showed behind the buttons, while the Projects box still said "Projects". The name

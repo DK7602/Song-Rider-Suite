@@ -1,4 +1,4 @@
-const CACHE = 'song-rider-suite-v3.4.51';
+const CACHE = 'song-rider-suite-v3.4.52';
 // Recorded instrument audio (assets/instruments/<id>/*.mp3) never changes under the same name, so it lives in
 // its own cache that survives app updates and is served from there first. Bump this to drop the old audio.
 const INSTRUMENT_CACHE = 'srs-instruments-v2';
@@ -35,7 +35,7 @@ async function instrumentAudio(request){
 function isCoreText(url,request){return request.mode==='navigate'||/\.(?:html|css|js|webmanifest)$/i.test(url.pathname);}
 self.addEventListener('fetch',event=>{
   if(event.request.method!=='GET')return;
-  const url=new URL(event.request.url);if(url.origin!==self.location.origin||url.pathname.includes('/api/'))return;
+  const url=new URL(event.request.url);if(url.origin!==self.location.origin||url.pathname.includes('/api/')||url.pathname.includes('/downloads/'))return; // downloads (the widget app) go straight to the network
   if(isInstrumentAudio(url)){event.respondWith(instrumentAudio(event.request));return;}
   event.respondWith((async()=>{
     const cache=await caches.open(CACHE),core=isCoreText(url,event.request);

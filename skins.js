@@ -133,7 +133,7 @@
     wrap.innerHTML=`<div class="srs-skin-backdrop" data-srs-close-skins></div><section class="srs-skin-card" role="dialog" aria-modal="true" aria-labelledby="srsSkinTitle"><div class="srs-skin-head"><div><h2 id="srsSkinTitle">Appearance</h2><p>Choose a Song Rider Suite skin. This changes appearance only — projects, audio and controls stay the same.</p></div><button class="srs-skin-close" type="button" data-srs-close-skins aria-label="Close appearance settings">×</button></div><div class="srs-skin-current">Current: <strong id="srsSkinCurrent"></strong></div><div class="srs-skin-grid">${SKINS.map(s=>`<button type="button" class="srs-skin-choice" data-srs-skin-choice="${s.id}" aria-pressed="false"><span class="srs-skin-preview preview-${s.id}"><span class="srs-preview-top"></span><span class="srs-preview-icons"><i></i><i></i><i></i></span></span><span class="srs-skin-choice-copy"><strong>${s.name}</strong><small>${s.desc}</small><span class="srs-swatch-row">${s.swatches.map(c=>`<i style="--sw:${c}"></i>`).join('')}</span></span><span class="srs-skin-check">✓</span></button>`).join('')}</div></section>`;
     document.body.appendChild(wrap);
     wrap.addEventListener('click',e=>{
-      const choice=e.target.closest('[data-srs-skin-choice]'); if(choice){ applySkin(choice.dataset.srsSkinChoice,true); return; }
+      const choice=e.target.closest('[data-srs-skin-choice]'); if(choice){ applySkin(choice.dataset.srsSkinChoice,true); sendSkinToWidget(choice.dataset.srsSkinChoice); return; }
       if(e.target.closest('[data-srs-close-skins]')) closeModal();
     });
     document.addEventListener('keydown',e=>{ if(e.key==='Escape'&&!wrap.hidden)closeModal(); });
@@ -164,11 +164,63 @@
     a.innerHTML='<span aria-hidden="true">📖</span> Manual';
     header.appendChild(a);
   }
-  function init(){ addModeIcons(); buildModal(); addGear(); addManualLink(); applySkin(readSkin(),false); setTimeout(()=>syncCloudSkin({seedIfMissing:true,force:true}),0); }
+  // The Song Rider Suite home-screen widget (a small Android app) opens pages with ?srsWidget=1 and
+  // srsWidgetSkin=<the skin it is drawn in>. The widget follows the skin picked here: Android only lets a
+  // page hand it over from a tap, so it goes when a skin is picked, or from a one-tap "Match" prompt when
+  // the widget shows another skin (first use, or a skin picked on another device).
+  const WIDGET_KEY='srs-widget-v1', WIDGET_SKIN_KEY='srs-widget-skin', WIDGET_DISMISS_KEY='srs-widget-skin-dismissed';
+  const WIDGET_PACKAGE='com.songridersuite.widget', WIDGET_MISSING='#srs-widget-missing';
+  const lsGet=k=>{try{return localStorage.getItem(k)}catch{return null}}, lsSet=(k,v)=>{try{v==null?localStorage.removeItem(k):localStorage.setItem(k,v)}catch{}};
+  function readWidgetLink(){
+    try{
+      const u=new URL(location.href), q=u.searchParams;
+      if(q.get('srsWidget')!=='1')return;
+      lsSet(WIDGET_KEY,'1');
+      const shown=q.get('srsWidgetSkin'); if(shown)lsSet(WIDGET_SKIN_KEY,VALID.has(shown)?shown:'');
+      q.delete('srsWidget'); q.delete('srsWidgetSkin');
+      history.replaceState(history.state,'',u.pathname+(q.toString()?'?'+q.toString():'')+u.hash);
+    }catch{}
+  }
+  readWidgetLink();
+  const widgetOn=()=>lsGet(WIDGET_KEY)==='1'&&/Android/i.test(navigator.userAgent||'');
+  function sendSkinToWidget(skin){
+    if(!widgetOn()||!VALID.has(skin))return;
+    lsSet(WIDGET_SKIN_KEY,skin); hideWidgetPrompt();
+    // No widget app any more: Android falls back to this page with WIDGET_MISSING, and the page stops asking.
+    const back=location.href.split('#')[0]+WIDGET_MISSING;
+    // (Tests stand in for Android with window.__srsOpenAppLink.)
+    (window.__srsOpenAppLink||(u=>{location.href=u}))(`intent://skin/${encodeURIComponent(skin)}#Intent;scheme=songridersuite;package=${WIDGET_PACKAGE};S.browser_fallback_url=${encodeURIComponent(back)};end`);
+  }
+  window.addEventListener('hashchange',()=>{
+    if(location.hash!==WIDGET_MISSING)return;
+    lsSet(WIDGET_KEY,null); lsSet(WIDGET_SKIN_KEY,null); hideWidgetPrompt();
+    try{history.replaceState(history.state,'',location.href.split('#')[0])}catch{}
+  });
+  function hideWidgetPrompt(){ $('#srsWidgetPrompt')?.remove(); }
+  let widgetPromptTimer=0;
+  function checkWidgetSkin(){
+    clearTimeout(widgetPromptTimer);
+    widgetPromptTimer=setTimeout(()=>{
+      const skin=readSkin();
+      if(!widgetOn()||lsGet(WIDGET_SKIN_KEY)===skin||lsGet(WIDGET_DISMISS_KEY)===skin){ hideWidgetPrompt(); return; }
+      const name=SKINS.find(x=>x.id===skin)?.name||skin;
+      let bar=$('#srsWidgetPrompt');
+      if(!bar){
+        bar=document.createElement('div'); bar.id='srsWidgetPrompt'; bar.className='srs-widget-prompt'; bar.setAttribute('role','status');
+        bar.innerHTML='<span class="srs-widget-prompt-text"></span><button type="button" class="srs-widget-prompt-go">Match</button><button type="button" class="srs-widget-prompt-x" aria-label="Not now">×</button>';
+        bar.querySelector('.srs-widget-prompt-go').addEventListener('click',()=>sendSkinToWidget(readSkin()));
+        bar.querySelector('.srs-widget-prompt-x').addEventListener('click',()=>{ lsSet(WIDGET_DISMISS_KEY,readSkin()); hideWidgetPrompt(); });
+        document.body.appendChild(bar);
+      }
+      bar.querySelector('.srs-widget-prompt-text').textContent=`Match your home-screen widget to ${name}?`;
+    },1500);
+  }
+  window.addEventListener('srs-skin-change',checkWidgetSkin);
+  function init(){ addModeIcons(); buildModal(); addGear(); addManualLink(); applySkin(readSkin(),false); setTimeout(()=>syncCloudSkin({seedIfMissing:true,force:true}),0); checkWidgetSkin(); }
   if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',init,{once:true}); else init();
   window.addEventListener('storage',e=>{ if(e.key===KEY)applySkin(readSkin(),false); });
   window.addEventListener('srs-auth-changed',e=>{if(e.detail?.loggedIn)syncCloudSkin({seedIfMissing:true,force:true});});
   window.addEventListener('pageshow',()=>syncCloudSkin({seedIfMissing:true}));
   window.addEventListener('focus',()=>syncCloudSkin({seedIfMissing:true}));
-  window.SRSSkins={apply:applySkin,current:readSkin,open:openModal,skins:SKINS.slice(),syncCloud:syncCloudSkin};
+  window.SRSSkins={apply:applySkin,current:readSkin,open:openModal,skins:SKINS.slice(),syncCloud:syncCloudSkin,sendToWidget:sendSkinToWidget};
 })();

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Song Rider Suite Widget</string>
+    <string name="widget_name">Song Rider Suite</string>
+    <string name="widget_desc">Open Chord Rider, Baby DAW, Song Rider, Track Master or Scale Rider</string>
+    <color name="icon_bg">#000000</color>
+</resources>

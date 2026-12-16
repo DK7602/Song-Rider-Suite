@@ -227,6 +227,47 @@ async function main() {
     assert.ok((r.del.cx - r.del.w / 2) - (r.dup.cx + r.dup.w / 2) >= 8, 'hit areas do not touch');
   });
 
+  await test('home-screen widget links: Scale Rider opens from its link, and the page hands the chosen skin to the widget on Android', async open => {
+    const ANDROID = { ...PHONE, userAgent: 'Mozilla/5.0 (Linux; Android 14; SM-S918B) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36' };
+    const page = await open(ANDROID);
+    // Stand in for Android: record the app links instead of following them.
+    await page.addInitScript(() => { window.__links = []; window.__srsOpenAppLink = u => window.__links.push(u); });
+    await page.evaluate(() => localStorage.setItem('srs-skin-v1', 'rider-light'));
+    await page.goto(`${BASE}/index.html?workspace=chord-rider&scaleRider=1&srsWidget=1&srsWidgetSkin=black-label-plain`, { waitUntil: 'networkidle' });
+    await page.waitForSelector('.sr-layer', { timeout: 5000 });
+    assert.equal(await page.evaluate(() => location.search), '?workspace=chord-rider', 'widget and Scale Rider markers are cleaned from the address');
+    // The widget shows Black Label Plain, the app is on Rider Light: one tap matches them.
+    await page.waitForSelector('#srsWidgetPrompt', { timeout: 5000 });
+    assert.match(await page.textContent('#srsWidgetPrompt'), /Match your home-screen widget to Rider Light\?/);
+    await page.click('#srsWidgetPrompt .srs-widget-prompt-go');
+    let links = await page.evaluate(() => window.__links);
+    assert.equal(links.length, 1);
+    assert.match(links[0], /^intent:\/\/skin\/rider-light#Intent;scheme=songridersuite;package=com\.songridersuite\.widget;S\.browser_fallback_url=[^;]+;end$/);
+    assert.equal(await page.$('#srsWidgetPrompt'), null, 'the prompt goes away');
+    // Picking a skin sends it straight away, with no prompt after.
+    await page.click('.sr-layer .sr-close'); await page.waitForSelector('.sr-layer', { state: 'detached' });
+    await page.evaluate(() => window.SRSSkins.open());
+    await page.click('[data-srs-skin-choice="candy-pop"]');
+    links = await page.evaluate(() => window.__links);
+    assert.match(links[1] || '', /^intent:\/\/skin\/candy-pop#Intent;/);
+    await sleep(1900);
+    assert.equal(await page.$('#srsWidgetPrompt'), null, 'no prompt once the widget has the skin');
+    // Opened again later with the skin the widget shows: nothing to ask.
+    await page.goto(`${BASE}/song-rider/index.html?crpMode=1&srsWidget=1&srsWidgetSkin=candy-pop`, { waitUntil: 'networkidle' });
+    assert.equal(await page.evaluate(() => location.search), '?crpMode=1');
+    await sleep(1900);
+    assert.equal(await page.$('#srsWidgetPrompt'), null);
+    // The widget app was removed: Android sends the page to its fallback, and the page stops asking.
+    await page.evaluate(() => { location.hash = 'srs-widget-missing'; });
+    await sleep(300);
+    assert.deepEqual(await page.evaluate(() => [localStorage.getItem('srs-widget-v1'), location.hash]), [null, '']);
+    // Not on Android (or never opened from the widget): never asks.
+    const pc = await open(DESKTOP);
+    await pc.goto(`${BASE}/index.html?srsWidget=1&srsWidgetSkin=black-label-plain`, { waitUntil: 'networkidle' });
+    await sleep(1900);
+    assert.equal(await pc.$('#srsWidgetPrompt'), null);
+  });
+
   await browser.close();
   console.log(`\n${passes} passed, ${failures} failed`);
   process.exit(failures ? 1 : 0);
