@@ -480,6 +480,54 @@ async function noHeadphonesMode(page) {
   assert.equal(await page.evaluate(() => localStorage.getItem('crp-vocal-no-headphones-v1')), '0');
 }
 
+// ---- Home-screen widget actions (widget-link.js) ----
+async function widgetActions(page) {
+  await page.evaluate(() => {
+    localStorage.setItem('crp-projects', JSON.stringify([{ id: 'p-a', name: 'Alpha Song', bpm: 100, rows: [[{ type: 'chord', value: 'Am' }, { type: 'chord', value: 'F' }]], updatedAt: Date.now() }]));
+    localStorage.setItem('crp-active-project-id', 'p-a');
+  });
+  const go = async q => { await page.goto(`${BASE}/?${q}`, { waitUntil: 'load' }); await page.waitForFunction(() => window.CRPCore && window.CRPParts); };
+  // Record a take: offers the song in view or a new project.
+  await go('workspace=chord-rider&srsAction=record');
+  await page.waitForSelector('#srsWidgetCard', { timeout: 15000 });
+  assert.match(await page.textContent('#srsWidgetCard'), /Record in “Alpha Song”/);
+  await page.click('#srsWidgetCard .srs-wl-rec');
+  await page.waitForFunction(() => window.CRPParts.isRecording(), null, { timeout: 8000 });
+  assert.equal(await page.evaluate(() => window.CRPCore.workspaceMode), 'baby-daw', 'records in Baby DAW');
+  await page.waitForTimeout(800);
+  await page.evaluate(() => window.CRPParts.stopVocalRecording());
+  await page.waitForFunction(() => !window.CRPParts.isRecording(), null, { timeout: 8000 });
+  // ... or a new project, named in the card.
+  await go('workspace=baby-daw&srsAction=record');
+  await page.waitForSelector('#srsWidgetCard .srs-wl-name', { timeout: 15000 });
+  await page.fill('#srsWidgetCard .srs-wl-name', 'Widget Idea');
+  await page.click('#srsWidgetCard .srs-wl-go');
+  await page.waitForSelector('#srsWidgetCard .srs-wl-rec', { timeout: 8000 });
+  assert.equal(await page.inputValue('#projectName'), 'Widget Idea');
+  await page.click('#srsWidgetCard .srs-wl-rec');
+  await page.waitForFunction(() => window.CRPParts.isRecording(), null, { timeout: 8000 });
+  await page.waitForTimeout(800);
+  await page.evaluate(() => window.CRPParts.stopVocalRecording());
+  await page.waitForFunction(() => !window.CRPParts.isRecording(), null, { timeout: 8000 });
+  const names = await page.evaluate(() => JSON.parse(localStorage.getItem('crp-projects') || '[]').map(p => p.name));
+  assert.ok(names.includes('Widget Idea') && names.includes('Alpha Song'), JSON.stringify(names));
+  // Play and Stop.
+  await page.evaluate(() => localStorage.setItem('crp-active-project-id', JSON.parse(localStorage.getItem('crp-projects')).find(p => p.name === 'Alpha Song').id));
+  await go('workspace=chord-rider&srsAction=play');
+  await page.waitForFunction(() => window.CRPParts.isPlaying(), null, { timeout: 15000 });
+  await go('workspace=chord-rider&srsAction=stop');
+  await page.waitForFunction(() => document.getElementById('srsWidgetToast')?.textContent === 'Stopped', null, { timeout: 15000 });
+  assert.equal(await page.evaluate(() => window.CRPParts.isPlaying()), false);
+  // When the browser will not start sound without a tap, Play asks for one.
+  await page.addInitScript(() => { window.__srsAutoplayAllowed = false; });
+  await go('workspace=chord-rider&srsAction=play');
+  await page.waitForSelector('#srsWidgetCard .srs-wl-go', { timeout: 15000 });
+  assert.equal(await page.evaluate(() => window.CRPParts.isPlaying()), false);
+  await page.click('#srsWidgetCard .srs-wl-go');
+  await page.waitForFunction(() => window.CRPParts.isPlaying(), null, { timeout: 8000 });
+  assert.equal(await page.evaluate(() => location.search), '?workspace=chord-rider', 'the action is cleaned from the address');
+}
+
 browser = await chromium.launch({ args: ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream', `--use-file-for-fake-audio-capture=${FAKE_MIC}`, '--autoplay-policy=no-user-gesture-required'] });
 console.log(`Baby DAW / Track Master e2e tests against ${BASE}`);
 try {
@@ -496,6 +544,7 @@ try {
   await test('desktop: a vocal with Auto-Tune leaves the chords exactly as they are (no ducking, no distortion)', () => withPage(DESKTOP, vocalLeavesMusicAlone));
   await test('desktop: computer mics: plainer settings, the mic\'s own rate, released after the take, a blocked mic explained', () => withPage(DESKTOP, computerMicProblems));
   await test('desktop: No-headphones mode turns on echo cancellation (Mic panel and Track Master agree)', () => withPage(DESKTOP, noHeadphonesMode));
+  await test('phone: home-screen widget Record a take (song in view or new), Play and Stop', () => withPage(PHONE, widgetActions));
   await test('desktop: a take without backing in the mic is not flagged', () => withPage(DESKTOP, noBleedWithoutBackingInMic));
   await test('desktop: a take with the backing in the mic is flagged and the singer is told', () => withPage(DESKTOP, bleedIsFlagged));
   await test('desktop: odd phone timing (clock off, latency in ms, audio engine silent) still saves the take; no sound is explained', () => withPage(DESKTOP, oddMicTiming));

@@ -31,6 +31,7 @@ public class MainActivity extends Activity {
     private FrameLayout preview;
     private TextView skinNow;
     private TextView opensIn;
+    private TextView songsNow;
     private Spinner skinPick;
     private boolean ready;
 
@@ -43,17 +44,31 @@ public class MainActivity extends Activity {
         col.setPadding(pad, pad, pad, pad);
 
         col.addView(text("Song Rider Suite widget", 24, true));
-        col.addView(text("Open Chord Rider, Baby DAW, Song Rider, Track Master or Scale Rider straight from your Home screen.", 15, false));
+        col.addView(text("Your song, Play, Stop and Record a take, your song list, and Chord Rider, Baby DAW, Song Rider, Track Master and Scale Rider, straight from your Home screen.", 15, false));
 
         preview = new FrameLayout(this);
-        col.addView(preview, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(170)));
+        col.addView(preview, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(220)));
         ((LinearLayout.LayoutParams) preview.getLayoutParams()).setMargins(0, dp(16), 0, dp(12));
 
         Button add = new Button(this);
         add.setText("Add the widget to your Home screen");
         add.setOnClickListener(v -> addWidget());
         col.addView(add);
-        col.addView(text("Or touch and hold an empty spot on your Home screen, tap Widgets and pick Song Rider Suite.", 14, false));
+        col.addView(text("Or touch and hold an empty spot on your Home screen, tap Widgets and pick Song Rider Suite. Drag it taller to see your song list, shorter for just the buttons.", 14, false));
+
+        col.addView(heading("Your songs"));
+        songsNow = text("", 15, false);
+        col.addView(songsNow);
+        Button refresh = new Button(this);
+        refresh.setText("Refresh the song list now");
+        refresh.setOnClickListener(v -> { songsNow.setText("Checking…"); new Thread(() -> { Feed.fetch(this); Widgets.updateAll(this); runOnUiThread(this::refresh); }).start(); });
+        col.addView(refresh);
+
+        col.addView(heading("More ways in"));
+        col.addView(text("• Song Rider Suite mini: just the three circles (2×1).", 14, false));
+        col.addView(text("• Song Rider Suite button: one 1×1 button. Pick a module, Record a take, Play or Stop when you add it.", 14, false));
+        col.addView(text("• Quick Settings: swipe down from the top twice, tap the pencil, and drag Record a take, Play song or Song Rider Suite into your tiles.", 14, false));
+        col.addView(text("• Touch and hold the Song Rider Suite app icon for Record a take, Song Rider, Chord Rider, Baby DAW, Track Master and Scale Rider.", 14, false));
 
         col.addView(heading("Skin"));
         skinNow = text("", 15, false);
@@ -123,6 +138,22 @@ public class MainActivity extends Activity {
     protected void onResume() {
         super.onResume();
         refresh(); // the suite may have sent a new skin while we were away
+        new Thread(() -> { if (Feed.fetch(this)) { Widgets.updateAll(this); runOnUiThread(this::refresh); } }).start();
+    }
+
+    /** Whether the suite has shared the song list yet, and what the cloud-save dot says. */
+    private void showSongs() {
+        if (songsNow == null) return;
+        org.json.JSONObject feed = Feed.get(this);
+        if (feed == null) {
+            songsNow.setText(Widgets.notLinkedWords(this) + ". The widget then shows the song you have open, your Chord Rider and Song Rider songs, and a dot that says whether your latest work reached the cloud (green: saved; amber: waiting to upload; red: upload failed; grey: on this phone only).");
+            return;
+        }
+        int crp = Feed.list(feed, "crp").length(), srp = Feed.list(feed, "srp").length();
+        Feed.Sync s = Feed.sync(this, feed);
+        org.json.JSONObject cur = Feed.current(feed);
+        songsNow.setText("Linked. " + crp + " Chord Rider and " + srp + " Song Rider songs" + (cur != null ? "; open: " + cur.optString("name") : "")
+            + ".\nCloud: " + s.label + ".\nThe list catches up a few minutes after you use the suite, or tap Refresh.");
     }
 
     private void refresh() {
@@ -131,8 +162,9 @@ public class MainActivity extends Activity {
         for (int i = 0; i < Suite.SKINS.length; i++) if (Suite.SKINS[i][0].equals(skin) && skinPick.getSelectedItemPosition() != i) skinPick.setSelection(i);
         showOpensIn();
         preview.removeAllViews();
-        preview.addView(SuiteWidget.views(this).apply(this, preview));
+        preview.addView(Widgets.suiteLayout(this, 0, R.layout.widget_song).apply(this, preview));
         SuiteWidget.updateAll(this);
+        showSongs();
     }
 
     private void saveSite(String site) {

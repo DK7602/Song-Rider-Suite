@@ -268,6 +268,40 @@ async function main() {
     assert.equal(await pc.$('#srsWidgetPrompt'), null);
   });
 
+  await test('widget feed: a widget link opens that song, and the page posts the song list the widget reads (no login)', async open => {
+    const page = await open(PHONE);
+    const posts = []; page.on('request', r => { if (r.url().includes('/api/widget/feed') && r.method() === 'POST') posts.push(JSON.parse(r.postData())); });
+    await page.evaluate(() => {
+      const now = Date.now();
+      localStorage.setItem('crp-projects', JSON.stringify([
+        { id: 'p-a', name: 'Alpha Song', bpm: 100, rows: [[{ type: 'chord', value: 'Am' }, { type: 'chord', value: 'F' }]], updatedAt: now - 5000 },
+        { id: 'p-b', name: 'Bravo Song', bpm: 120, rows: [[{ type: 'chord', value: 'G' }]], updatedAt: now },
+      ]));
+      localStorage.setItem('crp-active-project-id', 'p-b');
+    });
+    const tok = 'tokE2E_' + uniq() + 'abcdefghijklmnopqrstu';
+    await page.goto(`${BASE}/index.html?workspace=chord-rider&srsWidget=1&srsWidgetSkin=black-label-plain&srsWidgetFeed=${tok}&srsProject=p-a`, { waitUntil: 'networkidle' });
+    assert.equal(await page.inputValue('#projectName'), 'Alpha Song', 'the tapped song is open');
+    assert.equal(await page.evaluate(() => location.search), '?workspace=chord-rider', 'widget markers are cleaned from the address');
+    for (let i = 0; i < 40 && !posts.length; i++) await sleep(250);
+    assert.ok(posts.length >= 1, 'the page posted the song list');
+    const got = await page.evaluate(async t => (await fetch('/api/widget/feed', { headers: { Authorization: 'Bearer ' + t } })).json(), tok);
+    assert.equal(got.feed?.app, 'crp');
+    assert.equal(got.feed?.crp?.current?.name, 'Alpha Song');
+    assert.match(got.feed?.crp?.current?.detail || '', /100 BPM/);
+    assert.deepEqual(got.feed.crp.list.map(x => x.name), ['Bravo Song', 'Alpha Song'], 'newest first');
+    assert.equal(got.feed.crp.sync.signedIn, false);
+    assert.equal(got.feed.crp.sync.state, 'local');
+    // Renaming the song updates the widget (after a short pause), without the widget asking.
+    posts.length = 0;
+    await save(page, 'Alpha Song 2');
+    for (let i = 0; i < 40 && !posts.some(p => p.feed?.crp?.current?.name === 'Alpha Song 2'); i++) await sleep(250);
+    assert.ok(posts.some(p => p.feed?.crp?.current?.name === 'Alpha Song 2'), 'the new name is posted');
+    // A link without a token, or a song that is gone, does nothing harmful.
+    await page.goto(`${BASE}/index.html?workspace=chord-rider&srsProject=nope`, { waitUntil: 'networkidle' });
+    assert.equal(await page.inputValue('#projectName'), 'Alpha Song 2');
+  });
+
   await browser.close();
   console.log(`\n${passes} passed, ${failures} failed`);
   process.exit(failures ? 1 : 0);

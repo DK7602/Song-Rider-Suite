@@ -571,14 +571,35 @@ Am | G | F                (a chord-only line)
   <!-- ===================================================================== -->
   <section class="mod" id="widget">
     <h2><img src="assets/brand/song-rider-suite-logo-256.png" alt="">Home-screen widget (Android)</h2>
-    <p>A widget for your Android Home screen: <span class="ui">Chord Rider</span>, <span class="ui">Baby DAW</span> and <span class="ui">Song Rider</span> circles over <span class="ui">TRACK MASTER</span> and <span class="ui">SCALE RIDER</span> bars. Tap one and the suite opens right there. It is drawn in the skin you pick in the suite.</p>
+    <p>A widget for your Android Home screen, in a 24k gold frame and the skin you pick in the suite. At the top is the song you have open, with <span class="ui">▶</span> Play, <span class="ui">■</span> Stop and a red <span class="ui">🎤</span> Record a take button. Below are the <span class="ui">Chord Rider</span>, <span class="ui">Baby DAW</span> and <span class="ui">Song Rider</span> circles and the gold <span class="ui">TRACK MASTER</span> and <span class="ui">SCALE RIDER</span> bars. Make it taller and your song list appears in between.</p>
     <ol>
-      <li>On your Android phone, <a href="downloads/song-rider-suite-widget.apk">download the widget app</a> (Song Rider Suite Widget, about 2 MB) and open the file. If Android asks, allow your browser to install apps, then tap <em>Install</em>. It comes from this site, not the Play Store, so Android may warn you first.</li>
-      <li>Open <em>Song Rider Suite Widget</em> and tap <span class="ui">Add the widget to your Home screen</span>, or touch and hold an empty spot on your Home screen, tap <em>Widgets</em> and pick <em>Song Rider Suite</em>. Drag its edges to make it bigger or smaller.</li>
-      <li><strong>Skin:</strong> the widget changes when you pick a skin in <span class="ui">⚙</span> Appearance. The first time (or after picking a skin on another device), the suite asks <em>Match your home-screen widget to …?</em> at the top: tap <span class="ui">Match</span>.</li>
-      <li><strong>Which site:</strong> the widget app's settings choose the version of the suite it opens.</li>
+      <li>On your Android phone, <a href="downloads/song-rider-suite-widget.apk">download the widget app</a> (Song Rider Suite Widget, about 2 MB) and open the file. If Android asks, allow your browser to install apps, then tap <em>Install</em>. It comes from this site, not the Play Store, so Android may warn you first. To update, install the new file over the old one: you don't need to remove the widget.</li>
+      <li>Open <em>Song Rider Suite Widget</em> and tap <span class="ui">Add the widget to your Home screen</span>, or touch and hold an empty spot on your Home screen, tap <em>Widgets</em> and pick <em>Song Rider Suite</em>.</li>
+      <li>Tap any button on the widget once. That opens the suite and links it to the widget, so your songs show up on it (this works with the Claude version of the suite).</li>
     </ol>
-    <p>It opens the suite you installed on your Home screen if there is one, otherwise Chrome, so your songs are where you left them. If a tap opens the website instead of your app, install the latest widget app from the link above (version 1.1 or later) over the old one; its settings say where taps open, under <em>Opens</em>. On an iPhone, use the Shortcuts app: make a shortcut that opens each module's link (for example <code>…/?workspace=baby-daw</code>, <code>…/?trackMaster=1</code> or <code>…/?workspace=chord-rider&amp;scaleRider=1</code>) and add the Shortcuts widget to your Home screen.</p>
+    <h3>What it does</h3>
+    <ul>
+      <li><strong>Song bar:</strong> the song you have open, and where (Chord Rider, Baby DAW or Song Rider). Tap the name to open it.</li>
+      <li><strong>Record a take</strong> (red button): opens the suite and asks <em>Record in “your song”</em> or <span class="ui">+ New project</span> (type a name, or keep the one it suggests). Chord Rider songs record in Baby DAW; in Song Rider it uses Song Rider's recorder.</li>
+      <li><strong>Play</strong> and <strong>Stop</strong>: play or stop the song that's open. If your phone wants a tap before it plays sound, the suite shows a big <span class="ui">▶ Play</span> button: tap it.</li>
+      <li><strong>Song list:</strong> drag the widget taller. Switch between <span class="ui">Chord Rider</span> and <span class="ui">Song Rider</span> songs, scroll, and tap a song to open it. The one you have open is marked ▶.</li>
+      <li><strong>Cloud dot</strong> (left of the song name): <span style="color:#3fb950">●</span> green, all saved to the cloud; <span style="color:#f0b429">●</span> amber, songs still uploading or not uploaded yet; <span style="color:#f85149">●</span> red, the last cloud save failed; <span style="color:#8b949e">●</span> grey, you're not signed in (songs are on this phone only), or the widget isn't linked yet. Tap the dot or <span class="ui">↻</span> to check again.</li>
+      <li><strong>Sizes:</strong> drag the widget's edges. Short, it's the buttons only; a bit taller adds the song bar; taller still adds the song list.</li>
+    </ul>
+    <h3>More ways in</h3>
+    <ul>
+      <li><strong>Small widgets:</strong> in the widget list there are also <em>Song Rider Suite mini</em> (the three circles, 2×1) and <em>Song Rider Suite button</em> (one 1×1 button: a module, Record, Play or Stop, picked when you add it).</li>
+      <li><strong>Quick Settings tiles:</strong> swipe down twice, tap the pencil (Edit) and drag <em>Record a take</em>, <em>Play song</em> or <em>Song Rider Suite</em> into your tiles.</li>
+      <li><strong>Long-press the suite's app icon</strong> for <em>Record a take</em>, <em>Song Rider Pro</em>, <em>Chord Rider Pro</em>, <em>Baby DAW</em>, <em>Track Master</em> and <em>Scale Rider</em>. These come with the installed app (not the widget app); Android adds them when Chrome next updates the installed app, which can take a day.</li>
+    </ul>
+    <h3>Good to know</h3>
+    <ul>
+      <li><strong>Skin:</strong> the widget follows the skin you pick in <span class="ui">⚙</span> Appearance, usually within a few seconds of you leaving the suite (older widget apps ask <em>Match your home-screen widget to …?</em>: tap <span class="ui">Match</span>).</li>
+      <li><strong>How fresh:</strong> the widget checks for changes every 30 minutes, and a few times in the minutes after you open the suite from it. Tap <span class="ui">↻</span> to check now.</li>
+      <li><strong>Privacy:</strong> the widget never signs in. It makes a random code and the suite shares only your song names and the cloud-save state under that code.</li>
+      <li><strong>Which site:</strong> the widget app's settings choose the version of the suite it opens, and say where taps open, under <em>Opens</em>.</li>
+    </ul>
+    <p>It opens the suite you installed on your Home screen if there is one, otherwise Chrome, so your songs are where you left them. If a tap opens the website instead of your app, install the latest widget app from the link above over the old one. On an iPhone, use the Shortcuts app: make a shortcut that opens each module's link (for example <code>…/?workspace=baby-daw</code>, <code>…/?trackMaster=1</code>, <code>…/?workspace=chord-rider&amp;scaleRider=1</code> or <code>…/?workspace=baby-daw&amp;srsAction=record</code>) and add the Shortcuts widget to your Home screen.</p>
   </section>
 
   <!-- ===================================================================== -->

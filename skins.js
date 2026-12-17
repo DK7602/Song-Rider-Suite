@@ -202,7 +202,8 @@
     clearTimeout(widgetPromptTimer);
     widgetPromptTimer=setTimeout(()=>{
       const skin=readSkin();
-      if(!widgetOn()||lsGet(WIDGET_SKIN_KEY)===skin||lsGet(WIDGET_DISMISS_KEY)===skin){ hideWidgetPrompt(); return; }
+      // Widget 1.2 and later read the skin from the song feed (widget-link.js), so they need no prompt.
+      if(!widgetOn()||lsGet('srs-widget-feed-token')||lsGet(WIDGET_SKIN_KEY)===skin||lsGet(WIDGET_DISMISS_KEY)===skin){ hideWidgetPrompt(); return; }
       const name=SKINS.find(x=>x.id===skin)?.name||skin;
       let bar=$('#srsWidgetPrompt');
       if(!bar){

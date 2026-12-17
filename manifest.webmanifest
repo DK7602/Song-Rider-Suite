@@ -24,5 +24,127 @@
       "type": "image/png",
       "purpose": "maskable"
     }
+  ],
+  "shortcuts": [
+    {
+      "name": "Record a take",
+      "short_name": "Record",
+      "description": "Record into the song in view, or start a new project",
+      "url": "./?workspace=baby-daw&srsAction=record",
+      "icons": [
+        {
+          "src": "assets/brand/shortcut-record-192.png",
+          "sizes": "192x192",
+          "type": "image/png",
+          "purpose": "any"
+        },
+        {
+          "src": "assets/brand/shortcut-record-192.png",
+          "sizes": "192x192",
+          "type": "image/png",
+          "purpose": "maskable"
+        }
+      ]
+    },
+    {
+      "name": "Song Rider Pro",
+      "short_name": "Song Rider",
+      "description": "Open Song Rider Pro",
+      "url": "./song-rider/index.html?crpMode=1",
+      "icons": [
+        {
+          "src": "assets/brand/shortcut-srp-192.png",
+          "sizes": "192x192",
+          "type": "image/png",
+          "purpose": "any"
+        },
+        {
+          "src": "assets/brand/shortcut-srp-192.png",
+          "sizes": "192x192",
+          "type": "image/png",
+          "purpose": "maskable"
+        }
+      ]
+    },
+    {
+      "name": "Chord Rider Pro",
+      "short_name": "Chord Rider",
+      "description": "Open Chord Rider Pro",
+      "url": "./?workspace=chord-rider",
+      "icons": [
+        {
+          "src": "assets/brand/shortcut-crp-192.png",
+          "sizes": "192x192",
+          "type": "image/png",
+          "purpose": "any"
+        },
+        {
+          "src": "assets/brand/shortcut-crp-192.png",
+          "sizes": "192x192",
+          "type": "image/png",
+          "purpose": "maskable"
+        }
+      ]
+    },
+    {
+      "name": "Baby DAW",
+      "short_name": "Baby DAW",
+      "description": "Open Baby DAW",
+      "url": "./?workspace=baby-daw",
+      "icons": [
+        {
+          "src": "assets/brand/shortcut-bd-192.png",
+          "sizes": "192x192",
+          "type": "image/png",
+          "purpose": "any"
+        },
+        {
+          "src": "assets/brand/shortcut-bd-192.png",
+          "sizes": "192x192",
+          "type": "image/png",
+          "purpose": "maskable"
+        }
+      ]
+    },
+    {
+      "name": "Track Master",
+      "short_name": "Track Master",
+      "description": "Open Track Master",
+      "url": "./?trackMaster=1",
+      "icons": [
+        {
+          "src": "assets/brand/shortcut-tm-192.png",
+          "sizes": "192x192",
+          "type": "image/png",
+          "purpose": "any"
+        },
+        {
+          "src": "assets/brand/shortcut-tm-192.png",
+          "sizes": "192x192",
+          "type": "image/png",
+          "purpose": "maskable"
+        }
+      ]
+    },
+    {
+      "name": "Scale Rider",
+      "short_name": "Scale Rider",
+      "description": "Open Scale Rider",
+      "url": "./?workspace=chord-rider&scaleRider=1",
+      "icons": [
+        {
+          "src": "assets/brand/shortcut-sr-192.png",
+          "sizes": "192x192",
+          "type": "image/png",
+          "purpose": "any"
+        },
+        {
+          "src": "assets/brand/shortcut-sr-192.png",
+          "sizes": "192x192",
+          "type": "image/png",
+          "purpose": "maskable"
+        }
+      ]
+    }
   ]
 }

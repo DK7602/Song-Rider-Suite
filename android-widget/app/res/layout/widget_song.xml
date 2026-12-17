@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Medium size: the song in view (with the cloud-save dot, Play, Stop and Record a take) over the buttons.
+     Art is drawn from the suite in each skin (tools/render-art.mjs); the 24k gold frame is tools/make-extras.py. -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@android:id/background"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@drawable/widget_shape"
+    android:clipToOutline="true">
+
+    <ImageView android:id="@+id/bg" android:layout_width="match_parent" android:layout_height="match_parent"
+        android:scaleType="centerCrop" android:src="@drawable/w_bg_black_label_plain" android:importantForAccessibility="no" />
+
+    <LinearLayout android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="vertical" android:padding="8dp">
+        <FrameLayout android:id="@+id/songBar" android:layout_width="match_parent" android:layout_height="46dp">
+            <ImageView android:id="@+id/songBarBg" android:layout_width="match_parent" android:layout_height="match_parent" android:scaleType="fitXY" android:src="@drawable/panel" android:importantForAccessibility="no" />
+            <LinearLayout android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="horizontal" android:gravity="center_vertical" android:paddingStart="4dp" android:paddingEnd="4dp">
+                <FrameLayout android:id="@+id/dotBox" android:layout_width="26dp" android:layout_height="match_parent" android:contentDescription="Cloud save status. Tap to check again">
+                    <ImageView android:id="@+id/dot" android:layout_width="12dp" android:layout_height="12dp" android:layout_gravity="center" android:src="@drawable/ic_dot" android:importantForAccessibility="no" />
+                </FrameLayout>
+                <LinearLayout android:id="@+id/songInfo" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:orientation="vertical" android:gravity="center_vertical" android:paddingStart="2dp">
+                    <TextView android:id="@+id/songName" android:layout_width="match_parent" android:layout_height="wrap_content" android:singleLine="true" android:ellipsize="end" android:textSize="14sp" android:textStyle="bold" android:textColor="#F4F0E7" android:text="Song Rider Suite" />
+                    <TextView android:id="@+id/songDetail" android:layout_width="match_parent" android:layout_height="wrap_content" android:singleLine="true" android:ellipsize="end" android:textSize="11sp" android:textColor="#AAA497" android:text="Your song shows here" />
+                </LinearLayout>
+                <FrameLayout android:id="@+id/btnPlay" android:layout_width="38dp" android:layout_height="38dp" android:layout_marginStart="3dp" android:contentDescription="Play the song">
+                    <ImageView android:id="@+id/btnPlayBg" android:layout_width="match_parent" android:layout_height="match_parent" android:padding="2dp" android:src="@drawable/circle" android:importantForAccessibility="no" />
+                    <ImageView android:id="@+id/btnPlayRing" android:layout_width="match_parent" android:layout_height="match_parent" android:padding="2dp" android:src="@drawable/ring" android:importantForAccessibility="no" />
+                    <ImageView android:id="@+id/btnPlayIcon" android:layout_width="match_parent" android:layout_height="match_parent" android:padding="10dp" android:src="@drawable/ic_play" android:importantForAccessibility="no" />
+                </FrameLayout>
+                <FrameLayout android:id="@+id/btnStop" android:layout_width="38dp" android:layout_height="38dp" android:layout_marginStart="3dp" android:contentDescription="Stop">
+                    <ImageView android:id="@+id/btnStopBg" android:layout_width="match_parent" android:layout_height="match_parent" android:padding="2dp" android:src="@drawable/circle" android:importantForAccessibility="no" />
+                    <ImageView android:id="@+id/btnStopRing" android:layout_width="match_parent" android:layout_height="match_parent" android:padding="2dp" android:src="@drawable/ring" android:importantForAccessibility="no" />
+                    <ImageView android:id="@+id/btnStopIcon" android:layout_width="match_parent" android:layout_height="match_parent" android:padding="10dp" android:src="@drawable/ic_stop" android:importantForAccessibility="no" />
+                </FrameLayout>
+                <FrameLayout android:id="@+id/btnRec" android:layout_width="38dp" android:layout_height="38dp" android:layout_marginStart="3dp" android:contentDescription="Record a take">
+                    <ImageView android:id="@+id/btnRecBg" android:layout_width="match_parent" android:layout_height="match_parent" android:padding="2dp" android:src="@drawable/circle" android:importantForAccessibility="no" />
+                    <ImageView android:id="@+id/btnRecRing" android:layout_width="match_parent" android:layout_height="match_parent" android:padding="2dp" android:src="@drawable/ring" android:importantForAccessibility="no" />
+                    <ImageView android:id="@+id/btnRecIcon" android:layout_width="match_parent" android:layout_height="match_parent" android:padding="10dp" android:src="@drawable/ic_mic" android:importantForAccessibility="no" />
+                </FrameLayout>
+            </LinearLayout>
+        </FrameLayout>
+        <LinearLayout android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:layout_marginTop="6dp" android:orientation="vertical">
+            <LinearLayout android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="2.4" android:orientation="horizontal">
+            <ImageView android:id="@+id/crp" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:scaleType="fitCenter" android:src="@drawable/w_crp_black_label_plain" android:contentDescription="Open Chord Rider" />
+            <ImageView android:id="@+id/bd" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:scaleType="fitCenter" android:src="@drawable/w_bd_black_label_plain" android:contentDescription="Open Baby DAW" />
+            <ImageView android:id="@+id/srp" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:scaleType="fitCenter" android:src="@drawable/w_srp_black_label_plain" android:contentDescription="Open Song Rider" />
+            </LinearLayout>
+            <LinearLayout android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:orientation="horizontal">
+            <ImageView android:id="@+id/tm" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:scaleType="fitCenter" android:src="@drawable/w_tm_black_label_plain" android:contentDescription="Open Track Master" />
+            <ImageView android:id="@+id/sr" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:scaleType="fitCenter" android:src="@drawable/w_sr_black_label_plain" android:contentDescription="Open Scale Rider" />
+            </LinearLayout>
+        </LinearLayout>
+    </LinearLayout>
+
+    <ImageView android:id="@+id/frame" android:layout_width="match_parent" android:layout_height="match_parent"
+        android:scaleType="fitXY" android:src="@drawable/widget_frame" android:importantForAccessibility="no" />
+</FrameLayout>

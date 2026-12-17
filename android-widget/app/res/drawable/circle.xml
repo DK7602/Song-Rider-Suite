@@ -1,0 +1,5 @@
+<!-- Opaque on purpose: the widget code tints it and sets how see-through it is (a tint keeps the drawable's own alpha). -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="oval">
+    <size android:width="34dp" android:height="34dp" />
+    <solid android:color="#FFE2B84F" />
+</shape>

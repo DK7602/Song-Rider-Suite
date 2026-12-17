@@ -106,6 +106,22 @@ async function ensureSyncSchema(env) {
 }
 
 // ---------------------------------------------------------------------------
+// Home-screen widget feed. The suite on a phone posts a small summary (song lists, the current song,
+// whether work reached the cloud) under a random token that the Android widget app made and passed in
+// its links; the widget reads it back with the same token. No account needed: the token is the key, and
+// only its hash is stored. Feeds nobody updated for WIDGET_FEED_DAYS are pruned.
+// ---------------------------------------------------------------------------
+const WIDGET_FEED_MAX = 48 * 1024;
+const WIDGET_FEED_DAYS = 120;
+const validWidgetToken = t => typeof t === 'string' && /^[A-Za-z0-9_-]{22,128}$/.test(t);
+let widgetSchemaReady = false;
+async function ensureWidgetSchema(env) {
+  if (widgetSchemaReady) return;
+  await env.DB.prepare('CREATE TABLE IF NOT EXISTS widget_feeds (token_hash TEXT PRIMARY KEY, data TEXT NOT NULL, updated_at INTEGER NOT NULL)').run();
+  widgetSchemaReady = true;
+}
+
+// ---------------------------------------------------------------------------
 // Login throttling: counts failed attempts per email and per IP in a 15 minute window.
 // ---------------------------------------------------------------------------
 async function loginBlocked(env, keys) {
@@ -248,6 +264,28 @@ async function api(request, env, url) {
     await clearLoginFailures(env, keys[0][0]);
     const token = await createSession(u.id, env);
     return json({ ok: true }, 200, { 'Set-Cookie': sessionCookie(token) });
+  }
+
+  // ---------------------------------------------------------------- home-screen widget feed (no login)
+  if (path === '/api/widget/feed' && method === 'POST') {
+    if (tooLarge(request, WIDGET_FEED_MAX + 1024)) return json({ ok: false, error: 'Feed too large.' }, 413);
+    const b = await body(request);
+    if (!validWidgetToken(b.token)) return json({ ok: false, error: 'Bad widget token.' }, 400);
+    const data = b.feed && typeof b.feed === 'object' && !Array.isArray(b.feed) ? JSON.stringify(b.feed) : '';
+    if (!data || data.length > WIDGET_FEED_MAX) return json({ ok: false, error: 'Bad feed.' }, 400);
+    await ensureWidgetSchema(env);
+    const now = Date.now();
+    const stmts = [env.DB.prepare('INSERT INTO widget_feeds(token_hash,data,updated_at) VALUES(?,?,?) ON CONFLICT(token_hash) DO UPDATE SET data=excluded.data,updated_at=excluded.updated_at').bind(await sha256('widget:' + b.token), data, now)];
+    if (Math.random() < 0.02) stmts.push(env.DB.prepare('DELETE FROM widget_feeds WHERE updated_at<?').bind(now - WIDGET_FEED_DAYS * 86400000));
+    await env.DB.batch(stmts);
+    return json({ ok: true, updatedAt: now });
+  }
+  if (path === '/api/widget/feed' && method === 'GET') {
+    const auth = request.headers.get('Authorization') || '', token = auth.startsWith('Bearer ') ? auth.slice(7).trim() : '';
+    if (!validWidgetToken(token)) return json({ ok: false, error: 'Bad widget token.' }, 400);
+    await ensureWidgetSchema(env);
+    const row = await env.DB.prepare('SELECT data,updated_at FROM widget_feeds WHERE token_hash=?').bind(await sha256('widget:' + token)).first();
+    return json({ ok: true, feed: row ? parseJson(row.data, null) : null, updatedAt: row ? Number(row.updated_at) : 0 });
   }
 
   const u = await userFor(request, env);

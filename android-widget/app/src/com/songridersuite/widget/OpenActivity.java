@@ -17,14 +17,18 @@ import java.util.List;
  * then whatever browser the phone uses.
  */
 public class OpenActivity extends Activity {
-    static final String EXTRA_PAGE = "page";
+    static final String EXTRA_PAGE = "page", EXTRA_ACTION = "action", EXTRA_PROJECT = "project", EXTRA_NEW = "isNew";
 
     @Override
     protected void onCreate(Bundle state) {
         super.onCreate(state);
-        String page = getIntent().getStringExtra(EXTRA_PAGE);
-        if (page == null && getIntent().getData() != null) page = getIntent().getData().getLastPathSegment();
-        open(this, Suite.pageUrl(this, page == null ? "crp" : page));
+        Intent in = getIntent();
+        String page = in.getStringExtra(EXTRA_PAGE);
+        if (page == null) page = "crp";
+        String action = in.getStringExtra(EXTRA_ACTION);
+        if (action != null && !action.equals("play") && !action.equals("stop") && !action.equals("record")) action = null;
+        open(this, Suite.url(this, page, action, in.getStringExtra(EXTRA_PROJECT), in.getBooleanExtra(EXTRA_NEW, false)));
+        RefreshJob.afterOpen(this); // the song list catches up while you use the suite
         finish();
     }
 

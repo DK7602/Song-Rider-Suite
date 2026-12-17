@@ -1891,6 +1891,7 @@ function cloudMediaUrl(path, projectId=""){
 
 function setCloudStatus(kind, extra=""){
   cloud.status = kind || "local";
+  window.SRSWidgetLink?.changed?.();
   cloud.lastError = (kind === "error") ? (extra || cloud.lastError || "") : "";
 
   const btn = document.getElementById("cloudSyncBtn");
@@ -2987,6 +2988,7 @@ function flushLibrary(opts={}){
   markProjectsDirty(changedIds);
   if((changedIds.length || dropped.size) && !opts.quiet) queueCloudSync("local-save");
   if(merged.changed && cloud.appMounted) refreshAfterLibraryChange(merged);
+  window.SRSWidgetLink?.changed?.();
   return ok;
 }
 
@@ -3058,6 +3060,7 @@ function getCurrentProjectIdForScope(scope){
 
 function setCurrentProjectIdForScope(scope, id){
   const sid = String(id || "");
+  window.SRSWidgetLink?.changed?.();
   if(currentProjectIdCache.scope === scope && currentProjectIdCache.id === sid) return;
   currentProjectIdCache = { scope, id:sid };
   try{ localStorage.setItem(getCurrentProjectStorageKey(scope), sid); }catch(err){ console.warn("Could not remember the open song", err); }
@@ -17312,7 +17315,69 @@ async function init(){
   try{ wireSyllGenrePicker(); }catch(err){ console.warn("Genre picker setup failed", err); }
   // v2.4.8: integration runs before this async init finishes. Signal completion so
   // the linked CRP project can be re-applied after startup/cloud restoration.
+  // The Android home-screen widget (../widget-link.js): what it shows for Song Rider Pro, and its buttons.
+  try{ registerWidgetLink(); }catch(err){ console.warn("Widget link setup failed", err); }
   try{ window.__SRP_INIT_DONE=true; window.dispatchEvent(new Event('srp-init-done')); }catch{}
+}
+
+function registerWidgetLink(){
+  if(!window.SRSWidgetLink?.register) return;
+  const isLinked = () => typeof window.CRP_SRP_isCurrentProjectLinked === "function" && !!window.CRP_SRP_isCurrentProjectLinked();
+  const isPlaying = () => isLinked() ? !!window.__SRP_LINKED_PLAYING : !!state.instrumentOn;
+  const detail = p => [Number(p?.bpm) > 0 ? `${Math.round(Number(p.bpm))} BPM` : "", String(p?.crpKey || "").trim(), p?.linkedCrpProjectId ? "linked" : ""].filter(Boolean).join(" · ");
+  window.SRSWidgetLink.register("srp", {
+    ready: () => !!window.__SRP_INIT_DONE,
+    app: () => "srp",
+    currentName: () => state.project?.name || "Untitled",
+    hasCurrent: () => !!state.project,
+    part(){
+      const list = getVisibleProjects().slice().sort((a,b) => (Number(b.updatedAt)||0) - (Number(a.updatedAt)||0)).slice(0, 40)
+        .map(p => ({ id:String(p.id), name:p.name || "Untitled", detail:detail(p), updatedAt:Number(p.updatedAt) || 0 }));
+      const signedIn = !!cloudSignedIn();
+      let pending = 0;
+      if(signedIn){ try{ const m = readSyncMeta(); pending = Object.keys(m.dirty || {}).length + Object.keys(m.deleted || {}).length; }catch{} }
+      const st = cloud.status;
+      const syncState = !signedIn ? "local" : st === "error" ? "error" : pending ? "pending" : st === "syncing" ? "syncing" : "ok";
+      const key = [document.getElementById("keyOutput")?.value, state.project?.crpKey].map(k => String(k || "").trim()).find(k => /^[A-G]/i.test(k)) || "";
+      const cur = state.project ? { id:String(state.project.id), name:state.project.name || "Untitled", detail:[Number(state.project.bpm) > 0 ? `${Math.round(Number(state.project.bpm))} BPM` : "", key].filter(Boolean).join(" · ") } : null;
+      return { current:cur, list, sync:{ signedIn, state:syncState, pending } };
+    },
+    openProject(id){
+      const p = libraryProject(id);
+      if(!p) return false;
+      if(String(state.project?.id || "") !== String(p.id)) loadProjectById(p.id);
+      return true;
+    },
+    play(){
+      if(isPlaying()) return;
+      const btn = document.getElementById("srpLinkedPlayBtn");
+      if(btn){ btn.click(); return; }
+      if(isLinked()){ const ok = window.CRP_SRP_linkedPlaybackCommand?.("play"); window.__SRP_LINKED_PLAYING = !!ok; }
+      else startInstrument();
+      renderInstrumentUI(); renderSheetTitleBar();
+    },
+    stop(){
+      if(state.isRecording) stopRecording();
+      if(isLinked() && window.__SRP_LINKED_PLAYING){ try{ window.CRP_SRP_linkedPlaybackCommand?.("stop"); }catch{} window.__SRP_LINKED_PLAYING = false; }
+      if(state.autoScrollOn) setAutoScroll(false);
+      stopAllMusic();
+      renderInstrumentUI(); renderSheetTitleBar();
+    },
+    recordTake(){ if(!state.isRecording) return toggleRecording(); },
+    newProject(name){
+      persistActiveProjectState();
+      const p = defaultProject(String(name || "").trim() || "New Song");
+      closeNotesModal?.();
+      upsertProject(p, { bump:false, select:true });
+      state.project = p;
+      state.currentSection = "Full";
+      resetProjectHistory();
+      applyProjectSettingsToUI();
+      renderAll();
+      notifyLinkedProjectChanged();
+      return true;
+    },
+  });
 }
 
 function showBootError(err){

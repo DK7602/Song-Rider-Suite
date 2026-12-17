@@ -1607,6 +1607,16 @@
       if(micOpenedForTake){micOpenedForTake=false;disableMic().catch(()=>{});}
     }
   }
+  // The home-screen widget's "Record a take": record into the song's vocal track, adding one when the song
+  // has none. Called straight from a tap so the microphone and audio may start.
+  function recordTake(){
+    if(recording)return Promise.resolve();
+    let v=parts.find(x=>x.type==='vocal'&&x.enabled!==false)||parts.find(x=>x.type==='vocal');
+    if(v)selectPart(v.id);else{addPart('vocal');v=active();}
+    if(!v||v.type!=='vocal')return Promise.resolve();
+    try{ensureAudio()?.resume?.()?.catch?.(()=>{});}catch{}
+    return beginRecording({partId:v.id});
+  }
   async function endRecording(){
     const p=parts.find(x=>x.type==='vocal'&&String(x.id)===String(recordTargetPartId))||active();if(!p||p.type!=='vocal'||!recording||!recorder)return;
     const wasVox=recordStartedFromVox,insertBeat=recordInsertBeat,rec=recorder;
@@ -4827,7 +4837,7 @@
       msUntilNextBeat=beatMs;
     }
     return {playing:true,ready:true,bpm,beatMs,currentBeat,msUntilNextBeat};
-  },isRecording:()=>recording,isRecordingPaused:()=>recordingPaused,beginVocalRecording:beginRecording,pauseVocalRecording:toggleRecordingPause,stopVocalRecording:endRecording,openLyricsOverlay,stopPlayback,capture,loadProject,newProject,syncActiveChord,syncCoreLive,syncMidiTimelineFromCore,syncCloudAudio,openStudioExport,openAudioExport,refreshBabySetupToggle,syncBeatMakerMaster,syncDrumMix,syncDrumMasterToBeatMaker:()=>syncDrumMasterToBeatMaker(),focusChordPart(){const c=parts.find(p=>p.type==='chord');if(!c){refreshBabySetupToggle();return;}if(activePartId!==c.id)selectPart(c.id);else{setEditorMode('chord');refreshBabySetupToggle();core.refreshSetupVisibility?.();}},getActiveChordId(){return loadedChordPartId;},getExportData(){syncLoadedChord();return clone(parts);},
+  },isRecording:()=>recording,isRecordingPaused:()=>recordingPaused,beginVocalRecording:beginRecording,recordTake,pauseVocalRecording:toggleRecordingPause,stopVocalRecording:endRecording,openLyricsOverlay,stopPlayback,capture,loadProject,newProject,syncActiveChord,syncCoreLive,syncMidiTimelineFromCore,syncCloudAudio,openStudioExport,openAudioExport,refreshBabySetupToggle,syncBeatMakerMaster,syncDrumMix,syncDrumMasterToBeatMaker:()=>syncDrumMasterToBeatMaker(),focusChordPart(){const c=parts.find(p=>p.type==='chord');if(!c){refreshBabySetupToggle();return;}if(activePartId!==c.id)selectPart(c.id);else{setEditorMode('chord');refreshBabySetupToggle();core.refreshSetupVisibility?.();}},getActiveChordId(){return loadedChordPartId;},getExportData(){syncLoadedChord();return clone(parts);},
     // Music effects (music-fx.js): the panels, Chord Rider's tap routing, and a read-out of the live graph.
     openSongFxPanel,openDrumsFxPanel,auditionDestination,
     getSongFx(){return clone(songFxSettings);},getDrumsFx(){return clone(drumsFxSettings);},

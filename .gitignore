@@ -4,3 +4,4 @@ playwright-report/
 .wrangler/
 .claude/
 android-widget/build/
+android-widget/check/target/

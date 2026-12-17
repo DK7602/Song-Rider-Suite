@@ -2,6 +2,13 @@
 <resources>
     <string name="app_name">Song Rider Suite Widget</string>
     <string name="widget_name">Song Rider Suite</string>
-    <string name="widget_desc">Open Chord Rider, Baby DAW, Song Rider, Track Master or Scale Rider</string>
+    <string name="widget_desc">Your song, Play, Stop, Record a take, your song list, and the suite\'s buttons</string>
+    <string name="widget_mini_name">Song Rider Suite mini</string>
+    <string name="widget_mini_desc">Chord Rider, Baby DAW and Song Rider</string>
+    <string name="widget_button_name">Song Rider Suite button</string>
+    <string name="widget_button_desc">One button: a module, Record a take, Play or Stop</string>
+    <string name="tile_record">Record a take</string>
+    <string name="tile_play">Play song</string>
+    <string name="tile_open">Song Rider Suite</string>
     <color name="icon_bg">#000000</color>
 </resources>

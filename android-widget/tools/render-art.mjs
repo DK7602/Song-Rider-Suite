@@ -34,17 +34,9 @@ for (const s of skins) {
     imp(tmRow, { width: '180px', flex: '0 0 180px', padding: '0', margin: '0', background: 'none', border: '0', 'box-shadow': 'none', display: 'block', position: 'static' });
     const tm = document.getElementById('trackMasterBtn');
     imp(tm, { width: '180px', height: '44px', 'min-height': '0', margin: '0', padding: '0', display: 'flex', 'align-items': 'center', 'justify-content': 'center', 'font-size': '13px', 'white-space': 'nowrap' });
-    const sr = document.getElementById('scaleRiderBtn'); bot.appendChild(sr);
-    imp(sr, { width: '180px', height: '44px', 'min-height': '0', 'min-width': '0', margin: '0', padding: '0', display: 'flex', 'flex-direction': 'row', gap: '.32em', 'align-items': 'center', 'justify-content': 'center', 'font-size': '13px', 'letter-spacing': '.08em', 'text-transform': 'uppercase', flex: '0 0 180px', 'white-space': 'nowrap', position: 'static', 'line-height': '1' });
-    sr.querySelectorAll('span').forEach((sp) => imp(sp, { display: 'inline', 'font-size': 'inherit', 'line-height': '1' }));
-    {
-      const rgb = (c) => (c.match(/[\d.]+/g) || []).slice(0, 3).map(Number);
-      const L = (c) => { const v = rgb(c).map((x) => { x /= 255; return x <= 0.03928 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4; }); return 0.2126 * v[0] + 0.7152 * v[1] + 0.0722 * v[2]; };
-      const cr = (a, b) => { const [x, y] = [L(a), L(b)].sort((m, n) => n - m); return (x + 0.05) / (y + 0.05); };
-      const cs = getComputedStyle(sr); let bgc = cs.backgroundColor;
-      if (/rgba\(0, 0, 0, 0\)/.test(bgc)) { const g = cs.backgroundImage.match(/rgba?\([^)]+\)/); if (g) bgc = g[0]; }
-      if (cr(cs.color, bgc) < 3) { const w = cr('rgb(255,255,255)', bgc), k = cr('rgb(17,17,17)', bgc); const c = w >= k ? '#ffffff' : '#111111'; imp(sr, { color: c }); sr.querySelectorAll('span').forEach((sp) => imp(sp, { color: c })); }
-    }
+    // Scale Rider is drawn as a second Track Master button (the 24k gold bar in the gold skins).
+    const srOld = document.getElementById('scaleRiderBtn'); srOld.id = 'scaleRiderBtnOld'; imp(srOld, { display: 'none' });
+    const sr = tm.cloneNode(true); sr.id = 'scaleRiderBtn'; sr.textContent = 'Scale Rider'; sr.title = 'Open Scale Rider'; bot.appendChild(sr);
     // Labels above the circles, in the panel's text colour.
     const col = getComputedStyle(mock).color, m = col.match(/\d+(\.\d+)?/g).map(Number), lum = (0.2126 * m[0] + 0.7152 * m[1] + 0.0722 * m[2]) / 255;
     const names = { chordRiderModeBtn: 'Chord Rider', babyDawModeBtn: 'Baby DAW', songRiderModeBtn: 'Song Rider' };
@@ -56,9 +48,13 @@ for (const s of skins) {
       cells.push({ id: btn.id, x: r.left + r.width / 2 - 60, y: r.top - 23, w: 120, h: r.height + 31 });
     });
     const bars = ['trackMasterBtn', 'scaleRiderBtn'].map((id) => { const r = document.getElementById(id).getBoundingClientRect(); return { id, x: r.left - 6, y: r.top - 6, w: r.width + 12, h: r.height + 12 }; });
-    return { cells, bars, mock: { x: mr.left, y: mr.top, w: mr.width, h: mr.height }, labelColor: col, light: lum > 0.5 };
+    // The skin's colours, for the widget's song list and buttons.
+    const rs = getComputedStyle(document.documentElement), norm = (c) => { if (!c) return null; const d = document.createElement('div'); d.style.color = c; if (!d.style.color) return null; document.body.appendChild(d); const r = getComputedStyle(d).color; d.remove(); return r; };
+    const ms = getComputedStyle(mock);
+    const palette = { panel: norm(rs.getPropertyValue('--srs-skin-panel').trim()) || ms.backgroundColor, text: norm(rs.getPropertyValue('--srs-skin-text').trim()) || col, muted: norm(rs.getPropertyValue('--srs-skin-muted').trim()) || col, accent: norm(rs.getPropertyValue('--srs-skin-accent').trim()) || norm(rs.getPropertyValue('--srs-skin-gold').trim()) || 'rgb(227, 184, 78)', input: norm(rs.getPropertyValue('--srs-skin-input').trim()) || ms.backgroundColor, line: norm(rs.getPropertyValue('--srs-skin-line').trim()) || col };
+    return { cells, bars, mock: { x: mr.left, y: mr.top, w: mr.width, h: mr.height }, labelColor: col, light: lum > 0.5, palette };
   });
-  meta[s] = { labelColor: geo.labelColor };
+  meta[s] = { labelColor: geo.labelColor, palette: geo.palette };
   await p.evaluate(() => {
     for (const e of [document.documentElement, document.body]) { e.style.setProperty('background', 'none', 'important'); e.style.setProperty('background-image', 'none', 'important'); }
     const st = document.createElement('style'); st.textContent = 'html::before,html::after,body::before,body::after{display:none!important}body>*{visibility:hidden!important}#wmock,#wmock *{visibility:visible!important}';

@@ -1,0 +1,6 @@
+<!-- A thin outline circle. A vector, not a <shape>: tinting a stroke-only shape fills it in. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="34dp" android:height="34dp" android:viewportWidth="34" android:viewportHeight="34">
+    <path android:strokeColor="#FFE2B84F" android:strokeWidth="1.5" android:fillColor="#00000000"
+        android:pathData="M17,0.75 A16.25,16.25 0 1,1 17,33.25 A16.25,16.25 0 1,1 17,0.75 Z" />
+</vector>

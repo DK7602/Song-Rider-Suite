@@ -53,6 +53,27 @@
 - The sounds are served by the app itself and kept on the device after first use, so they load faster
   and work offline. The old General MIDI sounds remain as an automatic backup.
 
+### Widget 1.2: your songs, Record a take, Play/Stop, more sizes, tiles and shortcuts
+- **Song bar** on the widget: the song you have open (tap to open it) and a cloud dot: green all saved, amber
+  not uploaded yet, red the last cloud save failed, grey only on this phone.
+- **Record a take** (red button): opens the suite and offers to record in the song you have open or in a new
+  project (named in the card). Chord Rider songs record in Baby DAW; Song Rider uses its own recorder.
+- **Play** and **Stop** buttons. Where the phone needs a tap before playing sound, the suite shows a Play button.
+- **Song list**: make the widget taller to scroll your Chord Rider or Song Rider songs and tap one to open it.
+- **Smaller sizes**: a 2×1 mini widget (the three circles) and a 1×1 button (a module, Record, Play or Stop).
+  The main widget drops the list, then the song bar, as it gets shorter.
+- **Quick Settings tiles**: Record a take, Play song, Song Rider Suite.
+- **Long-press shortcuts** on the installed suite's icon: Record a take, Song Rider Pro, Chord Rider Pro, Baby DAW,
+  Track Master, Scale Rider.
+- **24k gold** Scale Rider bar (like Track Master's) and a 24k gold frame around every widget.
+- The widget follows the suite's skin by itself (no "Match your widget" prompt with widget 1.2).
+- How it works: the widget makes a random code and adds it to the links it opens; the suite posts the song
+  names and cloud-save state under that code (`/api/widget/feed`, a new `widget_feeds` table that holds a hash
+  of the code), and the widget reads them with it. No login on the widget. New links: `srsAction=record|play|stop`,
+  `srsProject=<id>`.
+- `android-widget/check/run.sh` runs the widget's code off-device (Robolectric) and draws every widget. It caught
+  the play/stop rings filling in solid and the record button showing dark red; both are fixed.
+
 ### Widget 1.1: taps open your installed suite app
 - Widget taps opened the website in Chrome even with Song Rider Suite installed. Android hides apps from each
   other unless asked for by name, and Chrome's installed web apps only answer links to their own site, so the

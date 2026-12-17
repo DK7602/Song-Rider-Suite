@@ -1,0 +1,157 @@
+// Runs the widget's real code on Robolectric's Android 15 (see check/run.sh): builds every layout the widget shows,
+// the song rows, the providers and the settings screens, and draws the widgets to PNGs (outDir) to look at.
+package com.songridersuite.widget;
+
+import static org.junit.Assert.*;
+
+import android.app.Application;
+import android.appwidget.AppWidgetManager;
+import android.content.ComponentName;
+import android.content.Intent;
+import android.graphics.Bitmap;
+import android.graphics.Canvas;
+import android.os.Bundle;
+import android.view.View;
+import android.view.ViewGroup;
+import android.widget.FrameLayout;
+import android.widget.RemoteViews;
+import android.widget.TextView;
+
+import org.junit.Before;
+import org.junit.Test;
+import org.junit.runner.RunWith;
+import org.robolectric.Robolectric;
+import org.robolectric.RobolectricTestRunner;
+import org.robolectric.RuntimeEnvironment;
+import org.robolectric.annotation.Config;
+import org.robolectric.annotation.GraphicsMode;
+
+import java.io.File;
+import java.io.FileOutputStream;
+
+@RunWith(RobolectricTestRunner.class)
+@Config(sdk = 35, qualifiers = "w411dp-h891dp-xxhdpi")
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+public class WidgetCheck {
+    static final String FEED = "{\"v\":1,\"app\":\"crp\",\"skin\":\"black-label-plain\",\"at\":" + (System.currentTimeMillis() - 120000) + ","
+        + "\"crp\":{\"current\":{\"id\":\"p1\",\"name\":\"Midnight Ride\",\"detail\":\"92 BPM · Am\"},\"list\":["
+        + "{\"id\":\"p1\",\"name\":\"Midnight Ride\",\"detail\":\"92 BPM · Am\",\"updatedAt\":" + (System.currentTimeMillis() - 300000) + "},"
+        + "{\"id\":\"p2\",\"name\":\"Summer Hook\",\"detail\":\"104 BPM · G\",\"updatedAt\":" + (System.currentTimeMillis() - 7200000) + "},"
+        + "{\"id\":\"p3\",\"name\":\"Gospel Sunday\",\"detail\":\"76 BPM · Eb\",\"updatedAt\":" + (System.currentTimeMillis() - 90000000L) + "},"
+        + "{\"id\":\"p4\",\"name\":\"Late Night Freestyle\",\"detail\":\"88 BPM · F#m\",\"updatedAt\":" + (System.currentTimeMillis() - 300000000L) + "}],"
+        + "\"sync\":{\"signedIn\":true,\"state\":\"ok\",\"pending\":0}},"
+        + "\"srp\":{\"current\":{\"id\":\"s1\",\"name\":\"Verse Ideas\",\"detail\":\"95 BPM\"},\"list\":[{\"id\":\"s1\",\"name\":\"Verse Ideas\",\"detail\":\"95 BPM\",\"updatedAt\":1}],"
+        + "\"sync\":{\"signedIn\":true,\"state\":\"pending\",\"pending\":1}}}";
+    Application c;
+    File out;
+
+    @Before
+    public void setUp() {
+        c = RuntimeEnvironment.getApplication();
+        out = new File(System.getProperty("outDir", "/tmp"));
+        out.mkdirs();
+        Suite.prefs(c).edit().clear().putString(Feed.PREF_FEED, FEED).putString("skin", "black-label-plain").commit();
+    }
+
+    View apply(RemoteViews rv, int wDp, int hDp) {
+        FrameLayout parent = new FrameLayout(c);
+        View v = rv.apply(c, parent);
+        float d = c.getResources().getDisplayMetrics().density;
+        int w = Math.round(wDp * d), h = Math.round(hDp * d);
+        v.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(h, View.MeasureSpec.EXACTLY));
+        v.layout(0, 0, w, h);
+        return v;
+    }
+
+    void png(View v, String name) throws Exception {
+        Bitmap b = Bitmap.createBitmap(v.getWidth(), v.getHeight(), Bitmap.Config.ARGB_8888);
+        v.draw(new Canvas(b));
+        try (FileOutputStream f = new FileOutputStream(new File(out, name + ".png"))) { b.compress(Bitmap.CompressFormat.PNG, 100, f); }
+    }
+
+    @Test
+    public void everyLayoutApplies() throws Exception {
+        for (String skin : new String[]{"black-label-plain", "candy-pop", "studio-pastel", "rider-blood-light"}) {
+            Suite.prefs(c).edit().putString("skin", skin).commit();
+            View song = apply(Widgets.suiteLayout(c, 7, R.layout.widget_song), 340, 190);
+            assertEquals("Midnight Ride", ((TextView) song.findViewById(R.id.songName)).getText().toString());
+            png(song, "song-" + skin);
+            View list = apply(Widgets.suiteLayout(c, 7, R.layout.widget_list), 340, 330);
+            assertNotNull(list.findViewById(R.id.list));
+            png(list, "list-" + skin);
+            png(apply(Widgets.suiteLayout(c, 7, R.layout.widget), 340, 150), "compact-" + skin);
+            png(apply(Widgets.mini(c), 200, 90), "mini-" + skin);
+            for (String b : new String[]{"record", "play", "crp", "tm"}) {
+                Suite.prefs(c).edit().putString("btn_9", b).commit();
+                png(apply(Widgets.button(c, 9), 80, 80), "button-" + b + "-" + skin);
+            }
+        }
+    }
+
+    @Test
+    public void songRowsBuild() throws Exception {
+        SongsService.Rows rows = new SongsService.Rows(c, 7);
+        rows.onCreate();
+        rows.onDataSetChanged();
+        assertEquals(4, rows.getCount());
+        for (int i = 0; i < rows.getCount(); i++) {
+            View row = apply(rows.getViewAt(i), 320, 44);
+            String name = ((TextView) row.findViewById(R.id.itemName)).getText().toString();
+            if (i == 0) assertEquals("▶ Midnight Ride", name);
+            png(row, "row-" + i);
+        }
+        Suite.prefs(c).edit().putString("tab_7", "srp").commit();
+        rows.onDataSetChanged();
+        assertEquals(1, rows.getCount());
+    }
+
+    @Test
+    public void responsiveSizesAndUrls() {
+        RemoteViews rv = Widgets.suite(c, 7, new Bundle());
+        assertNotNull(rv);
+        String u = Suite.url(c, "bd", "record", null, false);
+        assertTrue(u, u.startsWith(Suite.DEFAULT_SITE + "/?workspace=baby-daw&srsWidget=1&srsWidgetSkin="));
+        assertTrue(u, u.contains("&srsWidgetFeed=" + Suite.token(c) + "&srsAction=record"));
+        assertTrue(Suite.token(c).matches("[A-Za-z0-9_-]{32}"));
+        String p = Suite.url(c, "srp", null, "a b/c", false);
+        assertTrue(p, p.contains("/song-rider/index.html?crpMode=1&srsWidget=1") && p.endsWith("&srsProject=a%20b%2Fc"));
+        assertEquals("bd", Widgets.actionPage(Feed.get(c), "record"));
+        assertEquals("crp", Widgets.actionPage(Feed.get(c), "play"));
+        Feed.Sync s = Feed.sync(c, Feed.get(c));
+        assertEquals(Feed.AMBER, s.color);
+        assertTrue(s.label, s.label.startsWith("1 song not uploaded"));
+    }
+
+    @Test
+    public void providersUpdateWithoutCrashing() {
+        AppWidgetManager m = AppWidgetManager.getInstance(c);
+        org.robolectric.shadows.ShadowAppWidgetManager sm = org.robolectric.Shadows.shadowOf(m);
+        int a = sm.createWidget(SuiteWidget.class, R.layout.widget_song);
+        int b = sm.createWidget(MiniWidget.class, R.layout.widget_mini);
+        Suite.prefs(c).edit().putString("btn_99", "play").commit();
+        Widgets.updateAll(c);
+        assertTrue(Widgets.any(c));
+        new SuiteWidget().onReceive(c, new Intent(SuiteWidget.ACTION_TAB).putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, a).putExtra("value", "srp"));
+        assertEquals("srp", Suite.prefs(c).getString("tab_" + a, null));
+        new SuiteWidget().onReceive(c, new Intent(SuiteWidget.ACTION_REFRESH));
+        RefreshJob.periodic(c);
+        RefreshJob.afterOpen(c);
+    }
+
+    @Test
+    public void settingsScreenOpens() {
+        Robolectric.buildActivity(MainActivity.class).setup();
+        Robolectric.buildActivity(ButtonConfigActivity.class, new Intent().putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, 5)).setup();
+    }
+
+    @Test
+    public void buttonLabelShows() { // a 1x1 Record button says "Record", in full
+        Suite.prefs(c).edit().putString("btn_9", "record").commit();
+        View v = apply(Widgets.button(c, 9), 80, 80);
+        TextView t = v.findViewById(R.id.oneLabel);
+        assertEquals(View.VISIBLE, t.getVisibility());
+        assertTrue(t.getHeight() > 0);
+        assertEquals("Record", t.getText().toString());
+        try { png(v, "button-record-label"); } catch (Exception e) { throw new RuntimeException(e); }
+    }
+}

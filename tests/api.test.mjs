@@ -192,6 +192,23 @@ await test('vocal audio requires owning the CRP project', async () => {
   assert.equal(steal.status, 404);
 });
 
+await test('widget feed: the suite posts under the widget token and the widget reads it back (no login)', async () => {
+  const c = new Client(), token = 'tok_' + uniq() + uniq() + uniq() + uniq();
+  const empty = await c.req('/api/widget/feed', { headers: { Authorization: `Bearer ${token}` } });
+  assert.equal(empty.status, 200); assert.equal(empty.data.feed, null);
+  const feed = { v: 1, current: { app: 'crp', id: 'p1', name: 'Midnight Ride' }, crp: [{ id: 'p1', name: 'Midnight Ride' }] };
+  const put = await c.req('/api/widget/feed', { method: 'POST', body: { token, feed } });
+  assert.equal(put.status, 200, JSON.stringify(put.data));
+  const got = await c.req('/api/widget/feed', { headers: { Authorization: `Bearer ${token}` } });
+  assert.deepEqual(got.data.feed, feed); assert.ok(got.data.updatedAt > 0);
+  const other = await c.req('/api/widget/feed', { headers: { Authorization: `Bearer ${token}x` } });
+  assert.equal(other.data.feed, null, 'another token sees nothing');
+  assert.equal((await c.req('/api/widget/feed', { method: 'POST', body: { token: 'short', feed } })).status, 400);
+  assert.equal((await c.req('/api/widget/feed', { method: 'POST', body: { token, feed: 'x' } })).status, 400);
+  assert.equal((await c.req('/api/widget/feed', { method: 'POST', body: { token, feed: { big: 'x'.repeat(60 * 1024) } } })).status >= 400, true);
+  assert.equal((await c.req('/api/widget/feed')).status, 400, 'no token');
+});
+
 await test('logout ends the session', async () => {
   const a = await newUser();
   assert.equal((await a.req('/api/auth/logout', { method: 'POST' })).status, 200);

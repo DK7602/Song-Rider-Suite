@@ -1540,6 +1540,7 @@
     if(btn)btn.setAttribute('aria-expanded',String(!collapsed));
   }
   function updateAccountSummary(){
+    window.SRSWidgetLink?.changed?.();
     const btn=$('accountSummaryBtn');
     if(!btn||!accountUser)return;
     const stateText=cloudSyncState==='ready'?'Synced':cloudSyncState==='error'?'Not synced':'Syncing…';
@@ -2267,6 +2268,7 @@
       e.querySelector('.delete').onclick=()=>deleteProjectRecord(p);
       w.appendChild(e);
     });
+    window.SRSWidgetLink?.changed?.();
   }
   function showAccount(){const logged=!!accountUser;const panel=$('accountPanel');panel?.classList.toggle('is-logged-in',logged);$('accountSummaryBtn').hidden=!logged;$('authForms').hidden=logged;$('accountTools').hidden=!logged;$('logoutBtn').hidden=!logged;$('accountStatus').textContent=logged?`Signed in as ${accountDisplayName()}`:'Not signed in — local projects still work.';$('projectStorageLabel').textContent=logged?'Synced to your cloud account':'Saved on this device';if(logged){updateAccountSummary();setAccountCollapsed(true);}else{setAccountCollapsed(false);cloudSyncState='idle';clearSaveProblem('cloud');}renderProjects();try{window.dispatchEvent(new CustomEvent('srs-auth-changed',{detail:{loggedIn:logged}}));}catch{}}
   async function checkAccount(){let user=null;try{user=(await api('/api/auth/me')).user||null;}catch{}if(user)await onSignedIn(user);else{accountUser=null;showAccount();}}
@@ -2889,6 +2891,7 @@
     applySetupVisibility();
     window.CRPParts?.refreshBabySetupToggle?.();
     if(persist){try{localStorage.setItem(WORKSPACE_MODE_KEY,mode)}catch{}}
+    window.SRSWidgetLink?.changed?.();
   }
   function initWorkspaceMode(){
     let mode='chord-rider';
@@ -3099,6 +3102,40 @@
       })();
     }
   };
+  // The Android home-screen widget (widget-link.js): what it shows for Chord Rider / Baby DAW, and its buttons.
+  window.SRSWidgetLink?.register?.('crp',{
+    ready:()=>document.readyState!=='loading'&&!!window.CRPParts,
+    app:()=>currentSetupWorkspace()==='baby-daw'?'bd':'crp',
+    currentName:()=>$('projectName')?.value.trim()||(state.currentProjectId?findLocal(state.currentProjectId)?.name:'')||'Unsaved song',
+    hasCurrent:()=>true,
+    part(){
+      const all=localProjects(),meta=canUpload()?readSyncMeta():null,legacy=meta?readLegacyPending():null;
+      let pending=0;if(meta)for(const p of all)if(isDirty(p,meta[String(p.id)],legacy))pending++;
+      const detail=p=>[Number(p?.bpm)>0?`${clampBpm(p.bpm)} BPM`:'',String(p?.key||'').trim()].filter(Boolean).join(' · ');
+      const list=all.filter(p=>!p.archived).sort((a,b)=>(Number(b.updatedAt)||0)-(Number(a.updatedAt)||0)).slice(0,40)
+        .map(p=>({id:String(p.id),name:p.name||'Untitled',detail:detail(p),updatedAt:Number(p.updatedAt)||0}));
+      const cur=state.currentProjectId?findLocal(state.currentProjectId):null;
+      const name=$('projectName')?.value.trim()||cur?.name||'Unsaved song';
+      const state_=!canUpload()?'local':cloudSyncState==='error'?'error':pending?'pending':cloudSyncState==='ready'?'ok':'syncing';
+      return {current:{id:state.currentProjectId?String(state.currentProjectId):null,name,detail:detail({bpm:$('bpmInput')?.value,key:(k=>k?k.root+(k.minor?'m':''):'')(activeKey())})},list,sync:{signedIn:canUpload(),state:state_,pending}};
+    },
+    play(){if(!window.CRPParts?.isPlaying?.())playProgression();},
+    stop(){
+      if(window.CRPParts?.isRecording?.())window.CRPParts.stopVocalRecording?.();
+      if(window.CRPParts?.isPlaying?.())window.CRPParts.stopPlayback?.();
+    },
+    // Takes are recorded in Baby DAW, into the song's vocal track.
+    recordTake(){if(currentSetupWorkspace()!=='baby-daw')applyWorkspaceMode('baby-daw',true);return window.CRPParts?.recordTake?.();},
+    newProject(name){
+      return new Promise(resolve=>requestProjectExit(()=>{
+        performNewProject();
+        $('projectName').value=String(name||defaultProjectName()).slice(0,160);
+        try{document.activeElement?.blur?.();}catch{}
+        saveProject().catch(()=>{});
+        resolve(true);
+      }));
+    },
+  });
 
   init();
 })();

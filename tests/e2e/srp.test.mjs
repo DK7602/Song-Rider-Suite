@@ -1463,6 +1463,36 @@ await test('typing cost does not grow with the library; few cloud requests while
   await ctx.close();
 });
 
+await test('widget links: a song opens from its link, Record a take records in it, and the song list is posted for the widget', async () => {
+  const { ctx, page } = await device(browser, null, { phone: true });
+  const posts = []; page.on('request', (r) => { if (r.url().includes('/api/widget/feed') && r.method() === 'POST') posts.push(JSON.parse(r.postData())); });
+  await open(page);
+  page.onDialog = (d) => d.accept(d.type() === 'prompt' ? page.nextName : undefined);
+  for (const n of ['Song One', 'Song Two']) { page.nextName = n; await page.click('#newProjectBtn'); await sleep(400); }
+  const list = await stored(page);
+  const one = list.find((p) => p.name === 'Song One');
+  assert.ok(one, JSON.stringify(list.map((p) => p.name)));
+  const tok = 'tokSRP_' + uniq() + 'abcdefghijklmnopqrstu';
+  await page.goto(`${SRP}&srsWidgetFeed=${tok}&srsProject=${encodeURIComponent(one.id)}&srsAction=record`, { waitUntil: 'load' });
+  await page.waitForFunction(() => window.__SRP_INIT_DONE === true, null, { timeout: 20000 });
+  await page.waitForSelector('#srsWidgetCard .srs-wl-rec', { timeout: 15000 });
+  assert.equal(await page.evaluate(() => document.getElementById('projectSelect')?.selectedOptions?.[0]?.textContent), 'Song One');
+  assert.match(await page.textContent('#srsWidgetCard'), /Record in “Song One”/);
+  assert.equal(await page.evaluate(() => location.search), '?crpMode=1', 'widget markers are cleaned from the address');
+  await page.click('#srsWidgetCard .srs-wl-rec');
+  await page.waitForFunction(() => document.getElementById('recordBtn')?.classList.contains('recording'), null, { timeout: 8000 });
+  await page.goto(`${SRP}&srsAction=stop`, { waitUntil: 'load' });
+  await page.waitForFunction(() => document.getElementById('srsWidgetToast')?.textContent === 'Stopped', null, { timeout: 15000 });
+  for (let i = 0; i < 40 && !posts.some((p) => p.feed?.app === 'srp'); i++) await sleep(250);
+  const got = await page.evaluate(async (t) => (await fetch('/api/widget/feed', { headers: { Authorization: 'Bearer ' + t } })).json(), tok);
+  assert.equal(got.feed?.app, 'srp');
+  assert.equal(got.feed?.srp?.current?.name, 'Song One');
+  const listed = got.feed.srp.list.map((x) => x.name);
+  assert.ok(listed.includes('Song One') && listed.includes('Song Two'), JSON.stringify(listed));
+  noErrors(page);
+  await ctx.close();
+});
+
 await browser.close();
 console.log(`\n${passes} passed, ${failures} failed`);
 process.exit(failures ? 1 : 0);
