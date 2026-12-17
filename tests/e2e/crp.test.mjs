@@ -302,6 +302,21 @@ async function main() {
     assert.equal(await page.inputValue('#projectName'), 'Alpha Song 2');
   });
 
+  await test('Scale Rider buttons (Chord Rider and Baby DAW Lead/Bass) are the same 24k gold as Track Master in every skin', async open => {
+    const page = await open(PHONE);
+    const skins = await page.evaluate(() => window.SRSSkins.skins.map(s => s.id));
+    assert.ok(skins.length >= 10);
+    for (const id of skins) {
+      await page.evaluate(id => window.SRSSkins.apply(id), id);
+      const r = await page.evaluate(() => {
+        const look = id => { const e = document.getElementById(id), c = getComputedStyle(e); return [c.backgroundImage, c.color, c.webkitTextFillColor, getComputedStyle(e.querySelector('span')).color]; };
+        return { tm: look('trackMasterBtn')[0], sr: look('scaleRiderBtn'), lead: look('leadScaleRiderBtn') };
+      });
+      assert.match(r.tm, /linear-gradient/, `${id}: Track Master is gold`);
+      for (const k of ['sr', 'lead']) assert.deepEqual(r[k], [r.tm, 'rgb(23, 16, 5)', 'rgb(23, 16, 5)', 'rgb(23, 16, 5)'], `${id}: ${k}`);
+    }
+  });
+
   await browser.close();
   console.log(`\n${passes} passed, ${failures} failed`);
   process.exit(failures ? 1 : 0);

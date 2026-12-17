@@ -53,6 +53,10 @@
 - The sounds are served by the app itself and kept on the device after first use, so they load faster
   and work offline. The old General MIDI sounds remain as an automatic backup.
 
+### 24k gold Scale Rider
+- Both Scale Rider buttons (Chord Rider's, next to the key, and Baby DAW's Lead/Bass editor) are now the same
+  24k gold as Track Master, with its shine, in every skin, matching the widget.
+
 ### Widget 1.2: your songs, Record a take, Play/Stop, more sizes, tiles and shortcuts
 - **Song bar** on the widget: the song you have open (tap to open it) and a cloud dot: green all saved, amber
   not uploaded yet, red the last cloud save failed, grey only on this phone.
