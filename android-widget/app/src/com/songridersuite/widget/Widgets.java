@@ -4,6 +4,7 @@ import android.app.PendingIntent;
 import android.appwidget.AppWidgetManager;
 import android.content.ComponentName;
 import android.content.Context;
+import android.content.SharedPreferences;
 import android.content.Intent;
 import android.net.Uri;
 import android.os.Build;
@@ -14,6 +15,9 @@ import android.view.View;
 import android.widget.RemoteViews;
 
 import org.json.JSONObject;
+import org.json.JSONException;
+
+import java.util.List;
 
 import java.util.Map;
 
@@ -90,11 +94,11 @@ final class Widgets {
     /** The song bar: the song in view, the cloud-save dot, Play, Stop and Record a take. */
     static void songBar(Context c, RemoteViews v, Suite.Palette pal, JSONObject feed, Class<?> provider, int widgetId) {
         panel(v, R.id.songBarBg, pal.panel, 224);
-        JSONObject cur = Feed.current(feed);
-        String app = Feed.app(feed);
-        if (cur != null) {
-            v.setTextViewText(R.id.songName, cur.optString("name", "Untitled"));
-            String detail = cur.optString("detail", "");
+        JSONObject song = shown(c, widgetId, feed);
+        String app = song == null ? Feed.app(feed) : song.optString("app", Feed.app(feed));
+        if (song != null) {
+            v.setTextViewText(R.id.songName, song.optString("name", "Untitled"));
+            String detail = song.optString("detail", "");
             v.setTextViewText(R.id.songDetail, Suite.pageName(app) + (detail.isEmpty() ? "" : " · " + detail));
         } else if (feed == null) {
             v.setTextViewText(R.id.songName, "Song Rider Suite");
@@ -105,8 +109,17 @@ final class Widgets {
         }
         v.setTextColor(R.id.songName, pal.text);
         v.setTextColor(R.id.songDetail, pal.muted);
-        String project = cur == null || cur.isNull("id") ? null : cur.optString("id", null);
+        String project = song == null || song.isNull("id") ? null : song.optString("id", null);
+        if (project != null && project.isEmpty()) project = null;
         v.setOnClickPendingIntent(R.id.songInfo, open(c, app, null, project));
+        // ‹ › step through every song; Play, Record and the name then use the song shown.
+        int arrows = Feed.allSongs(feed).size() > 1 ? View.VISIBLE : View.GONE;
+        v.setViewVisibility(R.id.btnPrev, arrows);
+        v.setViewVisibility(R.id.btnNext, arrows);
+        v.setInt(R.id.btnPrev, "setColorFilter", pal.text);
+        v.setInt(R.id.btnNext, "setColorFilter", pal.text);
+        v.setOnClickPendingIntent(R.id.btnPrev, broadcast(c, provider, SuiteWidget.ACTION_STEP, widgetId, "prev"));
+        v.setOnClickPendingIntent(R.id.btnNext, broadcast(c, provider, SuiteWidget.ACTION_STEP, widgetId, "next"));
         Feed.Sync s = Feed.sync(c, feed);
         v.setInt(R.id.dot, "setColorFilter", s.color);
         v.setContentDescription(R.id.dotBox, "Cloud: " + s.label + ". Tap to check again.");
@@ -114,9 +127,55 @@ final class Widgets {
         control(v, R.id.btnPlayBg, R.id.btnPlayRing, R.id.btnPlayIcon, pal.accent, 46, pal.accent, pal.accent);
         control(v, R.id.btnStopBg, R.id.btnStopRing, R.id.btnStopIcon, pal.accent, 46, pal.accent, pal.accent);
         control(v, R.id.btnRecBg, R.id.btnRecRing, R.id.btnRecIcon, 0xFFC62828, 255, 0xFFFFD7D7, 0xFFFFFFFF);
-        v.setOnClickPendingIntent(R.id.btnPlay, open(c, actionPage(feed, "play"), "play", null));
+        v.setOnClickPendingIntent(R.id.btnPlay, open(c, app, "play", project));
         v.setOnClickPendingIntent(R.id.btnStop, open(c, actionPage(feed, "stop"), "stop", null));
-        v.setOnClickPendingIntent(R.id.btnRec, open(c, actionPage(feed, "record"), "record", null));
+        v.setOnClickPendingIntent(R.id.btnRec, open(c, app.equals("crp") ? "bd" : app, "record", project));
+    }
+
+    // ---- ‹ › picking a song --------------------------------------------------------------------------------
+
+    /** "crp|<id>" or "srp|<id>". */
+    static String key(JSONObject song) {
+        return Feed.partOf(song.optString("app")) + "|" + song.optString("id", "");
+    }
+
+    /** The song open in the suite, as a key. A pick is kept only while this stays the same. */
+    static String currentKey(JSONObject feed) {
+        JSONObject cur = Feed.current(feed);
+        return Feed.partOf(Feed.app(feed)) + "|" + (cur == null || cur.isNull("id") ? "" : cur.optString("id", ""));
+    }
+
+    /** The song the song bar shows: one picked with ‹ › until the suite opens another song, else the song open. */
+    static JSONObject shown(Context c, int widgetId, JSONObject feed) {
+        SharedPreferences p = Suite.prefs(c);
+        String pick = p.getString("pick_" + widgetId, null);
+        if (pick != null && currentKey(feed).equals(p.getString("pickBase_" + widgetId, ""))) {
+            for (JSONObject s : Feed.allSongs(feed)) if (pick.equals(key(s))) return s;
+        }
+        JSONObject cur = Feed.current(feed);
+        if (cur == null) return null;
+        try {
+            return new JSONObject(cur.toString()).put("app", Feed.app(feed));
+        } catch (JSONException e) {
+            return null;
+        }
+    }
+
+    /** ‹ (next = false) or › : the previous or next song, newest first, wrapping round. */
+    static void step(Context c, int widgetId, boolean next) {
+        JSONObject feed = Feed.get(c);
+        List<JSONObject> songs = Feed.allSongs(feed);
+        if (songs.isEmpty()) return;
+        JSONObject now = shown(c, widgetId, feed);
+        String nowKey = now == null ? "" : key(now);
+        int n = songs.size(), i = -1;
+        for (int j = 0; j < n; j++) if (key(songs.get(j)).equals(nowKey)) { i = j; break; }
+        i = i < 0 ? (next ? 0 : n - 1) : (i + (next ? 1 : n - 1)) % n;
+        String k = key(songs.get(i)), base = currentKey(feed);
+        SharedPreferences.Editor e = Suite.prefs(c).edit();
+        if (k.equals(base)) e.remove("pick_" + widgetId).remove("pickBase_" + widgetId);
+        else e.putString("pick_" + widgetId, k).putString("pickBase_" + widgetId, base);
+        e.apply();
     }
 
     static String notLinkedWords(Context c) {

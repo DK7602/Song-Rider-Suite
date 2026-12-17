@@ -209,4 +209,62 @@ public class WidgetCheck {
             if (j.getNetworkType() != android.app.job.JobInfo.NETWORK_TYPE_NONE)
                 assertTrue("job " + j.getId() + " needs a network: declare ACCESS_NETWORK_STATE", has);
     }
+
+    /** Taps a widget view that sends a broadcast and hands the broadcast to the provider, as the launcher would. */
+    void tapBroadcast(View root, int viewId) {
+        org.robolectric.Shadows.shadowOf(c).clearBroadcastIntents();
+        root.findViewById(viewId).performClick();
+        java.util.List<Intent> sent = org.robolectric.Shadows.shadowOf(c).getBroadcastIntents();
+        assertEquals("one broadcast per tap", 1, sent.size());
+        new SuiteWidget().onReceive(c, sent.get(0));
+    }
+
+    /** Taps a widget view that opens the suite and returns what it asked OpenActivity for: page action project. */
+    String tapOpen(View root, int viewId) {
+        root.findViewById(viewId).performClick();
+        Intent i = org.robolectric.Shadows.shadowOf(c).getNextStartedActivity();
+        assertNotNull("the tap opens the suite", i);
+        return i.getStringExtra(OpenActivity.EXTRA_PAGE) + " " + i.getStringExtra(OpenActivity.EXTRA_ACTION) + " " + i.getStringExtra(OpenActivity.EXTRA_PROJECT);
+    }
+
+    @Test
+    public void arrowsPickASong() {
+        int id = org.robolectric.Shadows.shadowOf(AppWidgetManager.getInstance(c)).createWidget(SuiteWidget.class, R.layout.widget_song);
+        View v = apply(Widgets.suiteLayout(c, id, R.layout.widget_song), 340, 190);
+        assertEquals(View.VISIBLE, v.findViewById(R.id.btnPrev).getVisibility());
+        assertEquals(View.VISIBLE, v.findViewById(R.id.btnNext).getVisibility());
+        // Newest first, Chord Rider and Song Rider together, wrapping round.
+        for (String want : new String[]{"Summer Hook", "Gospel Sunday", "Late Night Freestyle", "Verse Ideas", "Midnight Ride", "Summer Hook"}) {
+            tapBroadcast(v, R.id.btnNext);
+            v = apply(Widgets.suiteLayout(c, id, R.layout.widget_song), 340, 190);
+            assertEquals(want, ((TextView) v.findViewById(R.id.songName)).getText().toString());
+        }
+        tapBroadcast(v, R.id.btnPrev);
+        tapBroadcast(v = apply(Widgets.suiteLayout(c, id, R.layout.widget_song), 340, 190), R.id.btnPrev);
+        v = apply(Widgets.suiteLayout(c, id, R.layout.widget_song), 340, 190);
+        assertEquals("Verse Ideas", ((TextView) v.findViewById(R.id.songName)).getText().toString());
+        assertEquals("Song Rider · 95 BPM", ((TextView) v.findViewById(R.id.songDetail)).getText().toString());
+        // Play, Record a take and the name use the song shown; Stop stops whatever is playing.
+        assertEquals("srp play s1", tapOpen(v, R.id.btnPlay));
+        assertEquals("srp record s1", tapOpen(v, R.id.btnRec));
+        assertEquals("srp null s1", tapOpen(v, R.id.songInfo));
+        assertEquals("crp stop null", tapOpen(v, R.id.btnStop));
+        // A Chord Rider song records in Baby DAW.
+        tapBroadcast(v, R.id.btnPrev);
+        v = apply(Widgets.suiteLayout(c, id, R.layout.widget_song), 340, 190);
+        assertEquals("Late Night Freestyle", ((TextView) v.findViewById(R.id.songName)).getText().toString());
+        assertEquals("bd record p4", tapOpen(v, R.id.btnRec));
+        assertEquals("crp play p4", tapOpen(v, R.id.btnPlay));
+        // The tall widget has the same arrows.
+        View tall = apply(Widgets.suiteLayout(c, id, R.layout.widget_list), 340, 330);
+        assertEquals("Late Night Freestyle", ((TextView) tall.findViewById(R.id.songName)).getText().toString());
+        // Opening another song in the suite: the bar follows it again.
+        Suite.prefs(c).edit().putString(Feed.PREF_FEED, FEED.replace("\"current\":{\"id\":\"p1\",\"name\":\"Midnight Ride\"", "\"current\":{\"id\":\"p3\",\"name\":\"Gospel Sunday\"")).commit();
+        v = apply(Widgets.suiteLayout(c, id, R.layout.widget_song), 340, 190);
+        assertEquals("Gospel Sunday", ((TextView) v.findViewById(R.id.songName)).getText().toString());
+        // One song or none: no arrows.
+        Suite.prefs(c).edit().putString(Feed.PREF_FEED, "{\"v\":1,\"app\":\"crp\",\"crp\":{\"current\":{\"id\":\"a\",\"name\":\"Only\"},\"list\":[{\"id\":\"a\",\"name\":\"Only\",\"updatedAt\":5}]}}").commit();
+        v = apply(Widgets.suiteLayout(c, id, R.layout.widget_song), 340, 190);
+        assertEquals(View.GONE, v.findViewById(R.id.btnNext).getVisibility());
+    }
 }

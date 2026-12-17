@@ -14,6 +14,7 @@ import android.os.Bundle;
 public class SuiteWidget extends AppWidgetProvider {
     static final String ACTION_REFRESH = "com.songridersuite.widget.REFRESH";
     static final String ACTION_TAB = "com.songridersuite.widget.TAB";
+    static final String ACTION_STEP = "com.songridersuite.widget.STEP";
 
     @Override
     public void onUpdate(Context context, AppWidgetManager manager, int[] ids) {
@@ -35,6 +36,12 @@ public class SuiteWidget extends AppWidgetProvider {
             RefreshJob.now(context);
             return;
         }
+        if (ACTION_STEP.equals(action) && id != AppWidgetManager.INVALID_APPWIDGET_ID) {
+            Widgets.step(context, id, !"prev".equals(intent.getStringExtra("value")));
+            AppWidgetManager m = AppWidgetManager.getInstance(context);
+            m.updateAppWidget(id, Widgets.suite(context, id, m.getAppWidgetOptions(id)));
+            return;
+        }
         if (ACTION_TAB.equals(action) && id != AppWidgetManager.INVALID_APPWIDGET_ID) {
             String tab = "srp".equals(intent.getStringExtra("value")) ? "srp" : "crp";
             Suite.prefs(context).edit().putString("tab_" + id, tab).apply();
@@ -48,7 +55,7 @@ public class SuiteWidget extends AppWidgetProvider {
 
     @Override
     public void onDeleted(Context context, int[] ids) {
-        for (int id : ids) Suite.prefs(context).edit().remove("tab_" + id).apply();
+        for (int id : ids) Suite.prefs(context).edit().remove("tab_" + id).remove("pick_" + id).remove("pickBase_" + id).apply();
     }
 
     @Override

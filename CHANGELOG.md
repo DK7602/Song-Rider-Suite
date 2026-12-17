@@ -53,6 +53,13 @@
 - The sounds are served by the app itself and kept on the device after first use, so they load faster
   and work offline. The old General MIDI sounds remain as an automatic backup.
 
+### Widget 1.4: pick a song with ‹ ›
+- ‹ › arrows on the song bar step through your songs on the widget, Chord Rider and Song Rider together,
+  newest first. Play, Record a take and tapping the name use the song shown (a Chord Rider song records in
+  Baby DAW). The bar follows the suite again once you open another song there. Hidden with fewer than two songs.
+- Opening a song from the widget while a never-saved Chord Rider song is open now asks "Save this project?"
+  first, like Projects does. Before, the unsaved song stayed hidden in its draft slot.
+
 ### Widget 1.3: no more crashes
 - Android reported the widget "crashing frequently". On Android 14 and later the system refuses to schedule a
   background job that waits for a network unless the app declares `ACCESS_NETWORK_STATE`, and the widget's

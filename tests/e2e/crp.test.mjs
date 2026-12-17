@@ -302,6 +302,31 @@ async function main() {
     assert.equal(await page.inputValue('#projectName'), 'Alpha Song 2');
   });
 
+  await test('widget link to another song while a never-saved song is open: asks first, keeps the unsaved song, then opens the picked one', async open => {
+    const page = await open(PHONE);
+    await page.evaluate(() => localStorage.setItem('crp-projects', JSON.stringify([{ id: 'p-a', name: 'Alpha Song', bpm: 100, rows: [[{ type: 'chord', value: 'Am' }]], updatedAt: Date.now() }])));
+    await page.reload({ waitUntil: 'networkidle' });
+    await build(page, 'Em C G D'); await sleep(900);
+    assert.deepEqual(await page.evaluate(() => [!!localStorage.getItem('crp-unsaved-draft-v1'), localStorage.getItem('crp-active-project-id')]), [true, null]);
+    const tok = 'tokDraft_' + uniq() + 'abcdefghijklmnopqrstu';
+    // Cancel: stays on the unsaved song.
+    await page.goto(`${BASE}/index.html?workspace=chord-rider&srsWidgetFeed=${tok}&srsProject=p-a&srsAction=play`, { waitUntil: 'networkidle' });
+    await page.waitForSelector('#unsavedProjectExitDialog:not([hidden])', { timeout: 15000 });
+    assert.deepEqual(await cards(page), ['Em', 'C', 'G', 'D'], 'the unsaved song is on screen behind the question');
+    await page.click('#unsavedProjectExitDialog [data-cancel]');
+    await sleep(600);
+    assert.deepEqual(await cards(page), ['Em', 'C', 'G', 'D']);
+    assert.equal(await page.evaluate(() => window.CRPParts.isPlaying()), false, 'no action after Cancel');
+    // Save: the unsaved song is kept in Projects, then the picked song opens.
+    await page.goto(`${BASE}/index.html?workspace=chord-rider&srsWidgetFeed=${tok}&srsProject=p-a`, { waitUntil: 'networkidle' });
+    await page.waitForSelector('#unsavedProjectExitDialog:not([hidden])', { timeout: 15000 });
+    await page.fill('#unsavedProjectNameInput', 'Kept Draft');
+    await page.click('#unsavedProjectExitDialog [data-save]');
+    await page.waitForFunction(() => document.getElementById('projectName').value === 'Alpha Song', null, { timeout: 8000 });
+    const names = (await localProjects(page)).map(p => p.name);
+    assert.ok(names.includes('Kept Draft') && names.includes('Alpha Song'), JSON.stringify(names));
+  });
+
   await test('Scale Rider buttons (Chord Rider and Baby DAW Lead/Bass) are the same 24k gold as Track Master in every skin', async open => {
     const page = await open(PHONE);
     const skins = await page.evaluate(() => window.SRSSkins.skins.map(s => s.id));

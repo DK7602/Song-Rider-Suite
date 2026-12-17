@@ -5,11 +5,15 @@ import android.content.SharedPreferences;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
+import org.json.JSONException;
 
 import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
 
 /**
  * What the suite last told the widget: the Chord Rider and Song Rider song lists, the song in view and whether
@@ -93,6 +97,34 @@ final class Feed {
         JSONObject part = part(f, tab);
         JSONArray a = part == null ? null : part.optJSONArray("list");
         return a == null ? new JSONArray() : a;
+    }
+
+    /** Every song on the widget, Chord Rider and Song Rider together, newest first. Each copy gets "app": the page
+     *  that opens it (crp, or bd when Baby DAW was last in view, or srp). */
+    static List<JSONObject> allSongs(JSONObject f) {
+        List<JSONObject> out = new ArrayList<>();
+        if (f == null) return out;
+        String crpPage = app(f).equals("bd") ? "bd" : "crp";
+        for (String part : new String[]{"crp", "srp"}) {
+            JSONArray a = list(f, part);
+            for (int i = 0; i < a.length(); i++) {
+                JSONObject o = a.optJSONObject(i);
+                if (o == null || o.optString("id", "").isEmpty()) continue;
+                try {
+                    JSONObject s = new JSONObject(o.toString());
+                    s.put("app", part.equals("srp") ? "srp" : crpPage);
+                    out.add(s);
+                } catch (JSONException ignored) {
+                }
+            }
+        }
+        Collections.sort(out, (x, y) -> Long.compare(y.optLong("updatedAt", 0), x.optLong("updatedAt", 0)));
+        return out;
+    }
+
+    /** Chord Rider and Baby DAW share their songs; Song Rider has its own. */
+    static String partOf(String app) {
+        return "srp".equals(app) ? "srp" : "crp";
     }
 
     /** The cloud-save dot: colour and words. */

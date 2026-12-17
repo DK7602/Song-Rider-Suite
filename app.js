@@ -3119,6 +3119,13 @@
       const state_=!canUpload()?'local':cloudSyncState==='error'?'error':pending?'pending':cloudSyncState==='ready'?'ok':'syncing';
       return {current:{id:state.currentProjectId?String(state.currentProjectId):null,name,detail:detail({bpm:$('bpmInput')?.value,key:(k=>k?k.root+(k.minor?'m':''):'')(activeKey())})},list,sync:{signedIn:canUpload(),state:state_,pending}};
     },
+    // A song picked on the widget while a never-saved song is open: open it the way Projects does, which
+    // asks about the unsaved song first. Resolves once it is open (never, if the person taps Cancel).
+    openProject(id){
+      if(!findLocal(id))return false;
+      if(sameProjectId(state.currentProjectId,id))return true;
+      return new Promise(resolve=>requestProjectExit(()=>{performLoadProject(id);resolve(true);}));
+    },
     play(){if(!window.CRPParts?.isPlaying?.())playProgression();},
     stop(){
       if(window.CRPParts?.isRecording?.())window.CRPParts.stopVocalRecording?.();

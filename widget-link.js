@@ -38,11 +38,17 @@
       history.replaceState(history.state, '', u.pathname + (q.toString() ? '?' + q.toString() : '') + u.hash);
     }
   } catch {}
+  // Chord Rider: name the song as the active project before app.js starts, so it opens straight away. Not while
+  // a never-saved song is open (it would be hidden in its draft slot): then the page opens the song once it is up,
+  // through the "unsaved song" question (the adapter's openProject).
   if (!isSrp && link.project) {
     try {
       const all = JSON.parse(ls.get('crp-projects') || '[]');
-      if (Array.isArray(all) && all.some(p => p && String(p.id) === link.project)) ls.set('crp-active-project-id', link.project);
-    } catch {}
+      let draft = null; try { draft = JSON.parse(ls.get('crp-unsaved-draft-v1') || 'null'); } catch {}
+      const unsavedOpen = !!draft?.project && !ls.get('crp-active-project-id');
+      if (!(Array.isArray(all) && all.some(p => p && String(p.id) === link.project))) link.project = null;
+      else if (!unsavedOpen) { ls.set('crp-active-project-id', link.project); link.project = null; }
+    } catch { link.project = null; }
   }
 
   // ---- the feed ----------------------------------------------------------------------------------------
@@ -181,16 +187,22 @@
   }
   let actionStarted = false;
   function maybeRunActions() {
-    if (actionStarted || (!link.action && !(isSrp && link.project))) return;
+    if (actionStarted || (!link.action && !link.project)) return;
     const app = isSrp ? 'srp' : 'crp', a = adapters[app]; if (!a) return;
     actionStarted = true;
     const t0 = Date.now();
+    const act = () => { if (link.action) setTimeout(() => { try { runAction(a); } catch (e) { console.warn('Widget action failed', e); } }, 250); };
     const tick = () => {
       if (!a.ready?.()) { if (Date.now() - t0 < 15000) setTimeout(tick, 150); return; }
-      // Song Rider Pro's song list can arrive a moment after start-up (signed-in accounts): keep trying briefly.
-      if (isSrp && link.project && !a.openProject(link.project)) { if (Date.now() - t0 < 8000) { setTimeout(tick, 250); return; } }
+      if (link.project && a.openProject) {
+        const r = a.openProject(link.project);
+        // Chord Rider with an unsaved song open asks first: act once the song is open (not at all on Cancel).
+        if (r && typeof r.then === 'function') { link.project = null; r.then(ok => { if (ok !== false) act(); }, () => {}); return; }
+        // Song Rider Pro's song list can arrive a moment after start-up (signed-in accounts): keep trying briefly.
+        if (!r && Date.now() - t0 < 8000) { setTimeout(tick, 250); return; }
+      }
       link.project = null;
-      if (link.action) setTimeout(() => { try { runAction(a); } catch (e) { console.warn('Widget action failed', e); } }, 250);
+      act();
     };
     tick();
   }
