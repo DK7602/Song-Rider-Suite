@@ -11,6 +11,8 @@
     <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" />
     <!-- Reads the song list the suite shares with the widget, and keeps reading it after a restart. -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Android 14+ will not schedule a job that waits for a network without it (the refresh jobs do). -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <queries>
         <intent>

@@ -175,4 +175,38 @@ public class WidgetCheck {
         assertEquals("Record", t.getText().toString());
         try { png(v, "button-record-label"); } catch (Exception e) { throw new RuntimeException(e); }
     }
+
+    @Test
+    public void tabsSwitchTheList() {
+        AppWidgetManager m = AppWidgetManager.getInstance(c);
+        int id = org.robolectric.Shadows.shadowOf(m).createWidget(SuiteWidget.class, R.layout.widget_list);
+        for (String want : new String[]{"srp", "crp", "srp", "crp"}) {
+            View v = apply(Widgets.suiteLayout(c, id, R.layout.widget_list), 340, 330);
+            org.robolectric.Shadows.shadowOf(c).clearBroadcastIntents();
+            v.findViewById(want.equals("crp") ? R.id.tabCrp : R.id.tabSrp).performClick();
+            java.util.List<Intent> sent = org.robolectric.Shadows.shadowOf(c).getBroadcastIntents();
+            assertEquals("one broadcast per tap", 1, sent.size());
+            assertEquals(want, sent.get(0).getStringExtra("value"));
+            new SuiteWidget().onReceive(c, sent.get(0));
+            assertEquals(want, Widgets.tab(c, id));
+            SongsService.Rows rows = new SongsService.Rows(c, id);
+            rows.onDataSetChanged();
+            assertEquals(want.equals("crp") ? 4 : 1, rows.getCount());
+        }
+    }
+
+    /** Android 14+ refuses (SecurityException) jobs that need a network unless the app may read the network state. */
+    @Test
+    public void networkJobsHaveTheirPermission() throws Exception {
+        RefreshJob.periodic(c);
+        RefreshJob.afterOpen(c);
+        RefreshJob.now(c);
+        android.app.job.JobScheduler js = c.getSystemService(android.app.job.JobScheduler.class);
+        String[] perms = c.getPackageManager().getPackageInfo(c.getPackageName(), android.content.pm.PackageManager.GET_PERMISSIONS).requestedPermissions;
+        boolean has = perms != null && java.util.Arrays.asList(perms).contains("android.permission.ACCESS_NETWORK_STATE");
+        assertFalse(js.getAllPendingJobs().isEmpty());
+        for (android.app.job.JobInfo j : js.getAllPendingJobs())
+            if (j.getNetworkType() != android.app.job.JobInfo.NETWORK_TYPE_NONE)
+                assertTrue("job " + j.getId() + " needs a network: declare ACCESS_NETWORK_STATE", has);
+    }
 }

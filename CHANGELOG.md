@@ -53,6 +53,16 @@
 - The sounds are served by the app itself and kept on the device after first use, so they load faster
   and work offline. The old General MIDI sounds remain as an automatic backup.
 
+### Widget 1.3: no more crashes
+- Android reported the widget "crashing frequently". On Android 14 and later the system refuses to schedule a
+  background job that waits for a network unless the app declares `ACCESS_NETWORK_STATE`, and the widget's
+  song-list refresh jobs did not. Every button tap opened the suite and then crashed the widget app, and
+  Android stops delivering taps to an app that keeps crashing, so the Chord Rider / Song Rider tabs only
+  switched now and then. 1.3 declares the permission, and a refused job can no longer crash the widget.
+- The list's Chord Rider / Song Rider tabs and its refresh button are bigger (36dp), so they are easier to hit.
+- The off-device widget check (`android-widget/check/run.sh`) now taps the tabs and checks that every
+  network job has its permission.
+
 ### 24k gold Scale Rider
 - Both Scale Rider buttons (Chord Rider's, next to the key, and Baby DAW's Lead/Bass editor) are now the same
   24k gold as Track Master, with its shine, in every skin, matching the widget.
