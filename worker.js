@@ -117,12 +117,32 @@ const validWidgetToken = t => typeof t === 'string' && /^[A-Za-z0-9_-]{22,128}$/
 // Audio copies of songs for the widget's Play button: the suite renders a song's mix (Opus in WebM) and puts it
 // under the same widget token; the widget plays it with Android's own player. One object per song, replaced on
 // each render; at most WIDGET_AUDIO_PER_WIDGET songs per widget (oldest go first).
+// Song Rider songs not linked to a Chord Rider song play their newest audio (a take or an uploaded file): the
+// signed-in suite points the widget at that file in the user's own SRP media (POST /api/widget/audio/link), so
+// nothing is copied. Rows whose r2_key is not under WIDGET_AUDIO_PREFIX are the user's files: never deleted here.
 const WIDGET_AUDIO_MAX = 12 * 1024 * 1024;
 const WIDGET_AUDIO_PER_WIDGET = 80;
+const WIDGET_AUDIO_LINKS_PER_WIDGET = 300;
+const WIDGET_AUDIO_LINKS_PER_CALL = 20;
+const WIDGET_AUDIO_PREFIX = 'widget-audio/';
+const widgetOwnedAudio = k => String(k || '').startsWith(WIDGET_AUDIO_PREFIX);
 const validWidgetSongKey = k => typeof k === 'string' && /^(crp|srp)\|[^\s|]{1,200}$/.test(k);
 const validWidgetAudioVersion = v => typeof v === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(v);
 const bearerToken = request => { const a = request.headers.get('Authorization') || ''; return a.startsWith('Bearer ') ? a.slice(7).trim() : ''; };
 async function sha256Hex(s) { return [...new Uint8Array(await crypto.subtle.digest('SHA-256', enc.encode(s)))].map(b => b.toString(16).padStart(2, '0')).join(''); }
+// Drops a widget's rows for one kind of song (prefix 'crp|' or 'srp|') beyond keep, and now and then the rows of
+// widgets nobody used for WIDGET_FEED_DAYS (no feed posted since; a song that just didn't change keeps its copy).
+// Only the widget's own copies are deleted from storage, never the user's files.
+async function pruneWidgetAudio(env, th, prefix, keep, now) {
+  const extra = (await env.DB.prepare("SELECT song_key, r2_key FROM widget_audio WHERE token_hash=? AND substr(song_key,1,4)=? ORDER BY updated_at DESC LIMIT -1 OFFSET ?").bind(th, prefix, keep).all()).results || [];
+  const cut = now - WIDGET_FEED_DAYS * 86400000;
+  const stale = Math.random() < 0.02 ? ((await env.DB.prepare('SELECT token_hash, song_key, r2_key FROM widget_audio WHERE updated_at<? AND token_hash NOT IN (SELECT token_hash FROM widget_feeds WHERE updated_at>=?) LIMIT 50').bind(cut, cut).all()).results || []) : [];
+  const gone = [...extra.map(r => ({ ...r, token_hash: th })), ...stale];
+  if (!gone.length) return;
+  const owned = gone.map(r => r.r2_key).filter(widgetOwnedAudio);
+  if (owned.length) await env.AUDIO.delete(owned);
+  await env.DB.batch(gone.map(r => env.DB.prepare('DELETE FROM widget_audio WHERE token_hash=? AND song_key=?').bind(r.token_hash, r.song_key)));
+}
 let widgetSchemaReady = false;
 async function ensureWidgetSchema(env) {
   if (widgetSchemaReady) return;
@@ -303,7 +323,8 @@ async function api(request, env, url) {
       const row = await env.DB.prepare('SELECT r2_key, version FROM widget_audio WHERE token_hash=? AND song_key=?').bind(th, key).first();
       const obj = row ? await env.AUDIO.get(row.r2_key) : null;
       if (!obj) return json({ ok: false, error: 'No audio for this song yet.' }, 404);
-      return new Response(obj.body, { status: 200, headers: { 'Content-Type': 'audio/webm', 'Content-Length': String(obj.size), 'Cache-Control': 'private, no-store', 'X-Audio-Version': row.version } });
+      const type = widgetOwnedAudio(row.r2_key) ? 'audio/webm' : (/^audio\//.test(String(obj.httpMetadata?.contentType || '')) ? obj.httpMetadata.contentType : mimeForPath(row.r2_key, 'audio/mpeg'));
+      return new Response(obj.body, { status: 200, headers: { 'Content-Type': type, 'Content-Length': String(obj.size), 'Cache-Control': 'private, no-store', 'X-Audio-Version': row.version } });
     }
     const v = String(url.searchParams.get('v') || '');
     if (!validWidgetAudioVersion(v)) return json({ ok: false, error: 'Bad version.' }, 400);
@@ -312,18 +333,12 @@ async function api(request, env, url) {
     if (!buf.byteLength || buf.byteLength > WIDGET_AUDIO_MAX) return json({ ok: false, error: buf.byteLength ? 'Audio too large.' : 'No audio.' }, buf.byteLength ? 413 : 400);
     const head = new Uint8Array(buf, 0, Math.min(4, buf.byteLength));
     if (!(head[0] === 0x1a && head[1] === 0x45 && head[2] === 0xdf && head[3] === 0xa3)) return json({ ok: false, error: 'Expected WebM audio.' }, 415);
-    const r2Key = `widget-audio/${(await sha256Hex('widget:' + token)).slice(0, 32)}/${(await sha256Hex(key)).slice(0, 32)}.webm`, now = Date.now();
+    const r2Key = `${WIDGET_AUDIO_PREFIX}${(await sha256Hex('widget:' + token)).slice(0, 32)}/${(await sha256Hex(key)).slice(0, 32)}.webm`, now = Date.now();
     await env.AUDIO.put(r2Key, buf, { httpMetadata: { contentType: 'audio/webm' }, customMetadata: { v, uploadedAt: String(now) } });
     await env.DB.prepare('INSERT INTO widget_audio(token_hash,song_key,r2_key,version,bytes,updated_at) VALUES(?,?,?,?,?,?) ON CONFLICT(token_hash,song_key) DO UPDATE SET r2_key=excluded.r2_key,version=excluded.version,bytes=excluded.bytes,updated_at=excluded.updated_at')
       .bind(th, key, r2Key, v, buf.byteLength, now).run();
-    // Keep the newest songs per widget; now and then drop copies nobody refreshed for WIDGET_FEED_DAYS.
-    const extra = (await env.DB.prepare('SELECT song_key, r2_key FROM widget_audio WHERE token_hash=? ORDER BY updated_at DESC LIMIT -1 OFFSET ?').bind(th, WIDGET_AUDIO_PER_WIDGET).all()).results || [];
-    const stale = Math.random() < 0.02 ? ((await env.DB.prepare('SELECT token_hash, song_key, r2_key FROM widget_audio WHERE updated_at<? LIMIT 50').bind(now - WIDGET_FEED_DAYS * 86400000).all()).results || []) : [];
-    const gone = [...extra.map(r => ({ ...r, token_hash: th })), ...stale];
-    if (gone.length) {
-      await env.AUDIO.delete(gone.map(r => r.r2_key));
-      await env.DB.batch(gone.map(r => env.DB.prepare('DELETE FROM widget_audio WHERE token_hash=? AND song_key=?').bind(r.token_hash, r.song_key)));
-    }
+    // Keep the newest copies per widget; now and then drop rows nobody refreshed for WIDGET_FEED_DAYS.
+    await pruneWidgetAudio(env, th, 'crp|', WIDGET_AUDIO_PER_WIDGET, now);
     return json({ ok: true, v, bytes: buf.byteLength });
   }
   if (path === '/api/widget/feed' && method === 'GET') {
@@ -392,6 +407,47 @@ async function api(request, env, url) {
     const data = { ...parseJson(existing.data), id, deleted: true, updatedAt: ts };
     await env.DB.prepare('UPDATE srp_projects SET data=?,updated_at=?,deleted=1,deleted_at=?,last_synced_at=?,rev=? WHERE owner_user_id=? AND project_id=?').bind(JSON.stringify(data), ts, deletedAt, deletedAt, rev, u.id, id).run();
     return json({ ok: true, rev, deleted_at: deletedAt });
+  }
+
+  // ---------------------------------------------------------------- home-screen widget: Song Rider audio
+  // Points the widget (by its code) at the newest audio of the user's Song Rider songs, in their own SRP media.
+  // links: [{key:'srp|<projectId>', projectId, path, v}]; an empty path takes the song off the widget.
+  if (path === '/api/widget/audio/link' && method === 'POST') {
+    if (!env.AUDIO) return json({ ok: false, error: 'Media storage is not connected.' }, 503);
+    if (tooLarge(request, 64 * 1024)) return json({ ok: false, error: 'Too many links.' }, 413);
+    const b = await body(request);
+    if (!validWidgetToken(b.token)) return json({ ok: false, error: 'Bad widget token.' }, 400);
+    const links = Array.isArray(b.links) ? b.links : [];
+    if (!links.length || links.length > WIDGET_AUDIO_LINKS_PER_CALL) return json({ ok: false, error: `Send 1 to ${WIDGET_AUDIO_LINKS_PER_CALL} links.` }, 400);
+    await ensureWidgetSchema(env);
+    const th = await sha256('widget:' + b.token), now = Date.now(), results = [];
+    for (const l of links) {
+      const key = String(l?.key || ''), projectId = String(l?.projectId || ''), media = String(l?.path || '').replace(/^\/+/, ''), v = String(l?.v || '');
+      if (!validWidgetSongKey(key) || key !== 'srp|' + projectId) { results.push({ key, ok: false, status: 400, error: 'Bad song key.' }); continue; }
+      const old = await env.DB.prepare('SELECT r2_key FROM widget_audio WHERE token_hash=? AND song_key=?').bind(th, key).first();
+      if (!media) {
+        if (old) {
+          if (widgetOwnedAudio(old.r2_key)) await env.AUDIO.delete(old.r2_key);
+          await env.DB.prepare('DELETE FROM widget_audio WHERE token_hash=? AND song_key=?').bind(th, key).run();
+        }
+        results.push({ key, ok: true, v: null });
+        continue;
+      }
+      if (!validWidgetAudioVersion(v)) { results.push({ key, ok: false, status: 400, error: 'Bad version.' }); continue; }
+      const row = await srpRowFor(env, u.id, projectId);
+      if (!row || row.deleted) { results.push({ key, ok: false, status: 404, error: 'SRP project not found.' }); continue; }
+      if (!srpMediaAllowed(row, u.id, projectId, media)) { results.push({ key, ok: false, status: 403, error: 'Media path is not authorized for this project.' }); continue; }
+      const obj = await env.AUDIO.head(media);
+      if (!obj) { results.push({ key, ok: false, status: 404, error: 'Media object not found.' }); continue; }
+      const type = String(obj.httpMetadata?.contentType || '') || mimeForPath(media, '');
+      if (!/^audio\//.test(type) && !/^audio\//.test(mimeForPath(media, ''))) { results.push({ key, ok: false, status: 415, error: 'Not audio.' }); continue; }
+      await env.DB.prepare('INSERT INTO widget_audio(token_hash,song_key,r2_key,version,bytes,updated_at) VALUES(?,?,?,?,?,?) ON CONFLICT(token_hash,song_key) DO UPDATE SET r2_key=excluded.r2_key,version=excluded.version,bytes=excluded.bytes,updated_at=excluded.updated_at')
+        .bind(th, key, media, v, obj.size, now).run();
+      if (old && old.r2_key !== media && widgetOwnedAudio(old.r2_key)) await env.AUDIO.delete(old.r2_key);
+      results.push({ key, ok: true, v, bytes: obj.size });
+    }
+    await pruneWidgetAudio(env, th, 'srp|', WIDGET_AUDIO_LINKS_PER_WIDGET, now);
+    return json({ ok: true, results });
   }
 
   // ---------------------------------------------------------------- SRP media (R2)

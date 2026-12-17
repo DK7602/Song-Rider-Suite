@@ -8,8 +8,8 @@
 # widget app before installing the new one. The APK goes to downloads/song-rider-suite-widget.apk, which
 # the suite serves.
 set -euo pipefail
-VERSION_CODE=8
-VERSION_NAME=1.7
+VERSION_CODE=9
+VERSION_NAME=1.8
 HERE=$(cd "$(dirname "$0")" && pwd)
 ROOT=$(dirname "$HERE")
 SDK=${ANDROID_SDK_DIR:-$HOME/.cache/srs-android-sdk}

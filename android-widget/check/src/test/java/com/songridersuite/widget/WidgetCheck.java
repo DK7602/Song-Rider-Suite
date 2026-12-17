@@ -349,13 +349,13 @@ public class WidgetCheck {
                 assertTrue("job " + j.getId() + " needs a network: declare ACCESS_NETWORK_STATE", has);
     }
 
-    /** Taps a widget view that sends a broadcast and hands the broadcast to the provider, as the launcher would. */
+    /** Taps a widget view that sends a broadcast, and lets the provider (from the manifest) receive it once. */
     void tapBroadcast(View root, int viewId) {
         org.robolectric.Shadows.shadowOf(c).clearBroadcastIntents();
         root.findViewById(viewId).performClick();
         java.util.List<Intent> sent = org.robolectric.Shadows.shadowOf(c).getBroadcastIntents();
         assertEquals("one broadcast per tap", 1, sent.size());
-        new SuiteWidget().onReceive(c, sent.get(0));
+        shadowOf(Looper.getMainLooper()).idle();
     }
 
     /** Taps a widget view that opens the suite and returns what it asked OpenActivity for: page action project. */
@@ -470,6 +470,53 @@ public class WidgetCheck {
         v = apply(Widgets.suiteLayout(c, id, R.layout.widget_list), 340, 330);
         assertEquals("Summer Hook", songName(v));
         assertEquals("crp play p2", tapOpen(v, R.id.btnPlay));
+    }
+
+    /** Song Rider songs not linked to Chord Rider play their newest take or uploaded audio, archived ones too. */
+    @Test
+    public void songRiderSongsPlayTheirOwnAudio() throws Exception {
+        org.json.JSONObject f = new org.json.JSONObject(FEED), srp = f.getJSONObject("srp");
+        srp.getJSONObject("current").put("audio", "t1").put("audioKey", "srp|s1");
+        srp.getJSONArray("list").getJSONObject(0).put("audio", "t1").put("audioKey", "srp|s1");
+        srp.getJSONArray("archived").getJSONObject(1).put("audio", "t9").put("audioKey", "srp|a3");
+        Suite.prefs(c).edit().putString(Feed.PREF_FEED, f.toString()).commit();
+        int id = shadowOf(AppWidgetManager.getInstance(c)).createWidget(SuiteWidget.class, R.layout.widget_list);
+        Suite.prefs(c).edit().putString("tab_" + id, "srp").commit();
+        View v = apply(Widgets.suiteLayout(c, id, R.layout.widget_list), 340, 330);
+        tapBroadcast(v, R.id.btnPrev); // newest first, wrapping: Verse Ideas (Song Rider) is the last
+        v = apply(Widgets.suiteLayout(c, id, R.layout.widget_list), 340, 330);
+        assertEquals("Verse Ideas", songName(v));
+        Intent play = tapPlayer(v, R.id.btnPlay);
+        assertEquals("srp|s1", play.getStringExtra(PlayerService.EXTRA_KEY));
+        assertEquals("t1", play.getStringExtra(PlayerService.EXTRA_VERSION));
+        assertEquals("srp", play.getStringExtra(PlayerService.EXTRA_PAGE));
+        // Song Rider's archive: the one with audio plays here, the other still opens the suite.
+        tapBroadcast(v, R.id.tabArc);
+        v = apply(Widgets.suiteLayout(c, id, R.layout.widget_list), 340, 330);
+        tapBroadcast(v, R.id.btnNext);
+        v = apply(Widgets.suiteLayout(c, id, R.layout.widget_list), 340, 330);
+        assertEquals("Retired Hook", songName(v));
+        assertEquals("srp play a2", tapOpen(v, R.id.btnPlay));
+        tapBroadcast(v, R.id.btnNext);
+        v = apply(Widgets.suiteLayout(c, id, R.layout.widget_list), 340, 330);
+        assertEquals("Older Verse", songName(v));
+        play = tapPlayer(v, R.id.btnPlay);
+        assertEquals("srp|a3", play.getStringExtra(PlayerService.EXTRA_KEY));
+        assertEquals("a3", play.getStringExtra(PlayerService.EXTRA_PROJECT));
+        // The notification opens the song in Song Rider; the player says "Song Rider".
+        java.io.File file = AudioCache.file(c, "srp|a3", "t9");
+        java.nio.file.Files.write(file.toPath(), new byte[]{'I', 'D', '3', 3, 0, 0, 0, 0, 0, 1});
+        assertTrue("any format, not only WebM", file.getName().endsWith(".audio"));
+        ShadowMediaPlayer.addMediaInfo(DataSource.toDataSource(file.getPath()), new ShadowMediaPlayer.MediaInfo(5000, 0));
+        ServiceController<PlayerService> sc = Robolectric.buildService(PlayerService.class, play).create().startCommand(0, 1);
+        waitForPlayer(PlayerService.PLAYING);
+        Notification n = shadowOf(c.getSystemService(NotificationManager.class)).getNotification(PlayerService.NOTE_ID);
+        assertEquals("Older Verse", n.extras.getCharSequence(Notification.EXTRA_TITLE).toString());
+        assertEquals("Playing · Song Rider", n.extras.getCharSequence(Notification.EXTRA_TEXT).toString());
+        v = apply(Widgets.suiteLayout(c, id, R.layout.widget_list), 340, 330);
+        assertEquals("Playing · Song Rider · Archive · 70 BPM", detail(v));
+        sc.withIntent(new Intent(c, PlayerService.class).setAction(PlayerService.ACTION_STOP)).startCommand(0, 2);
+        assertEquals("", PlayerService.state);
     }
 
     /** A Pause left on a widget after Android ended the app finds nothing playing: the player doesn't stay on. */

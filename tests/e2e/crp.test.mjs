@@ -402,17 +402,25 @@ async function main() {
     const copy2 = await fetchCopy();
     assert.notEqual(copy2.v, copy.v);
     assert.ok(copy2.dur > copy.dur, `longer song, longer copy: ${copy.dur} -> ${copy2.dur}`);
-    // A Song Rider song linked to this Chord Rider song plays its copy; one without a link still opens the suite.
+    // A Song Rider song linked to this Chord Rider song plays its copy. One not linked plays its own newest audio
+    // (Song Rider points the widget at it, see srp.test.mjs), as does a linked one whose Chord Rider song has no
+    // copy; with neither, Play opens the suite.
     await page.evaluate(() => {
       const parts = JSON.parse(localStorage.getItem('srs-widget-parts-v1') || '{}');
-      parts.srp = { current: { id: 's1', name: 'Hook', detail: '', linked: 'p-a' }, list: [{ id: 's1', name: 'Hook', detail: '', linked: 'p-a', updatedAt: 2 }, { id: 's2', name: 'Free Verse', detail: '', updatedAt: 1 }],
-        archived: [], sync: { signedIn: false, pending: 0, state: 'local' } };
+      parts.srp = { current: { id: 's1', name: 'Hook', detail: '', linked: 'p-a' },
+        list: [{ id: 's1', name: 'Hook', detail: '', linked: 'p-a', updatedAt: 4 }, { id: 's2', name: 'Free Verse', detail: '', updatedAt: 3 },
+          { id: 's3', name: 'Linked, no copy', detail: '', linked: 'p-zz', updatedAt: 2 }, { id: 's4', name: 'Nothing', detail: '', updatedAt: 1 }],
+        archived: [{ id: 's5', name: 'Old Take', detail: '', updatedAt: 0 }], sync: { signedIn: false, pending: 0, state: 'local' } };
       localStorage.setItem('srs-widget-parts-v1', JSON.stringify(parts));
+      const m = JSON.parse(localStorage.getItem('srs-widget-audio-v1') || '{}');
+      for (const id of ['s1', 's2', 's3', 's5']) m['srp|' + id] = { sig: 'x', v: 'own-' + id, at: Date.now() };
+      localStorage.setItem('srs-widget-audio-v1', JSON.stringify(m));
       localStorage.removeItem('srs-widget-feed-sent-v1');
       window.SRSWidgetLink.publish();
     });
     for (let i = 0; i < 40; i++) { feed = (await feedNow()).feed; if (feed?.srp?.list?.[0]?.audio === copy2.v) break; await sleep(250); }
-    assert.deepEqual(feed.srp.list.map(x => [x.id, x.audioKey, x.audio]), [['s1', 'crp|p-a', copy2.v], ['s2', undefined, undefined]]);
+    assert.deepEqual(feed.srp.list.map(x => [x.id, x.audioKey, x.audio]), [['s1', 'crp|p-a', copy2.v], ['s2', 'srp|s2', 'own-s2'], ['s3', 'srp|s3', 'own-s3'], ['s4', undefined, undefined]]);
+    assert.deepEqual(feed.srp.archived.map(x => [x.id, x.audioKey, x.audio]), [['s5', 'srp|s5', 'own-s5']], 'archived Song Rider songs play too');
     assert.equal(feed.srp.current.audioKey, 'crp|p-a');
   });
 

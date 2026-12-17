@@ -13,14 +13,15 @@ import java.security.MessageDigest;
 import java.util.Arrays;
 
 /**
- * Songs' audio copies on the phone: the suite renders a song's mix (widget-audio.js) and keeps it under the
- * widget's key at /api/widget/audio; this downloads it once per version into the app's cache, so playing a song
- * again starts straight away and works offline. Keeps the cache under MAX_BYTES (oldest files go first).
+ * Songs' audio on the phone, from /api/widget/audio under the widget's key: a Chord Rider song's rendered copy
+ * (widget-audio.js, Opus in WebM) or a Song Rider song's newest take or uploaded file (MP3, WAV, M4A, OGG...).
+ * Downloads each version once into the app's cache, so playing a song again starts straight away and works
+ * offline. Keeps the cache under MAX_BYTES (oldest files go first). MediaPlayer reads the format from the file.
  */
 final class AudioCache {
     private AudioCache() {}
 
-    static final long MAX_BYTES = 80L * 1024 * 1024;
+    static final long MAX_BYTES = 200L * 1024 * 1024, MAX_FILE = 64L * 1024 * 1024;
 
     static File dir(Context c) {
         File d = new File(c.getCacheDir(), "audio");
@@ -30,7 +31,7 @@ final class AudioCache {
 
     /** The file for this song and version (it may not exist yet). */
     static File file(Context c, String key, String version) {
-        return new File(dir(c), prefix(key) + safe(version) + ".webm");
+        return new File(dir(c), prefix(key) + safe(version) + ".audio");
     }
 
     /** The song's audio, downloaded if needed (call off the main thread). Null when it can't be had. */
@@ -59,7 +60,7 @@ final class AudioCache {
                 for (int n; (n = in.read(buf)) > 0; ) {
                     out.write(buf, 0, n);
                     total += n;
-                    if (total > 16L * 1024 * 1024) return null;
+                    if (total > MAX_FILE) return null;
                 }
             }
             if (total < 4 || !tmp.renameTo(f)) return null;
@@ -77,7 +78,7 @@ final class AudioCache {
     }
 
     static void trim(Context c) {
-        File[] all = dir(c).listFiles((d, name) -> name.endsWith(".webm"));
+        File[] all = dir(c).listFiles((d, name) -> !name.endsWith(".part")); // .webm: kept by widget 1.7
         if (all == null) return;
         long sum = 0;
         for (File f : all) sum += f.length();

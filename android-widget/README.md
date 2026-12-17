@@ -64,10 +64,17 @@ key, parts, drums), so it only sends again when that changes. The server keeps u
 each) in R2 (`widget-audio/…`), and `GET` with the same key returns the copy (`audio/webm`, `X-Audio-Version`).
 Browsers without WebCodecs Opus simply don't make copies.
 
-The feed marks songs with a copy: `audio` (the version) and `audioKey` (`crp|<id>`; a Song Rider song linked to
-a Chord Rider song gets that song's key). On the widget, Play on a marked song starts `PlayerService` (a
+Song Rider songs not linked to a Chord Rider song play their newest audio instead: the newest entry in the
+song's cloud recordings (`cloudAudioManifest`, a take or an uploaded file). The signed-in Song Rider page
+(`shareWidgetAudio` in song-rider/app.js) sends `POST /api/widget/audio/link` with `{token, links:[{key:'srp|<id>',
+projectId, path, v}]}` (20 at a time); the server checks the file is in that user's song and points the widget's
+row at it (`widget_audio.r2_key` = the user's own file, never deleted by the widget's clean-up), so `GET` serves
+it with its own type (MP3, WAV, M4A...). An empty `path` takes a song off the widget.
+
+The feed marks songs with audio: `audio` (the version) and `audioKey`: `crp|<id>` for Chord Rider songs and Song
+Rider songs linked to one that has a copy, else `srp|<id>` when the Song Rider song has a take. On the widget, Play on a marked song starts `PlayerService` (a
 media-playback foreground service started from the tap, `PendingIntent.getForegroundService`): `AudioCache`
-downloads the version once into the app's cache (80 MB, oldest out first), `MediaPlayer` plays it, and a
+downloads the version once into the app's cache (files up to 64 MB, 200 MB in all, oldest out first), `MediaPlayer` plays it, and a
 MediaSession notification shows Pause and Stop on the lock screen. The widget shows Ⅱ Pause and "Playing" while
 it plays. Play on an unmarked song opens the suite as before.
 

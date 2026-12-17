@@ -239,6 +239,44 @@ await test('widget audio: the suite puts a song\'s audio copy under the widget t
   assert.equal((await put('crp|p2', 'v1', new Uint8Array(13 * 1024 * 1024).fill(0x1a))).status, 413);
 });
 
+await test('widget audio link: signed-in Song Rider points the widget at a song\'s newest take, which the widget plays (no copy; unlinking leaves the take)', async () => {
+  const a = await newUser(), b = await newUser(), id = `s-${uniq()}`, token = 'tok_' + uniq() + uniq() + uniq() + uniq(), auth = { Authorization: `Bearer ${token}` };
+  await a.req('/api/srp/projects', { method: 'POST', body: { project: { project_id: id, name: 'Take Song', data: { id } } } });
+  const me = (await a.req('/api/auth/me')).data.user.id, media = `${me}/${id}/rec1.mp3`;
+  const mp3 = new Uint8Array([0x49, 0x44, 0x33, 3, 0, 0, 0, 0, 0, 1, 0xff, 0xfb]);
+  const mediaUrl = `${BASE}/api/srp/media?projectId=${id}&path=${encodeURIComponent(media)}`;
+  assert.equal((await fetch(mediaUrl, { method: 'PUT', headers: { Cookie: a.cookie, 'Content-Type': 'audio/mpeg' }, body: mp3 })).status, 200);
+  const link = (who, links, tok = token) => who.req('/api/widget/audio/link', { method: 'POST', body: { token: tok, links } });
+  const get = key => fetch(`${BASE}/api/widget/audio?key=${encodeURIComponent(key)}`, { headers: auth });
+  const r = await link(a, [{ key: `srp|${id}`, projectId: id, path: media, v: 'take1' }]);
+  assert.equal(r.status, 200, JSON.stringify(r.data));
+  assert.deepEqual(r.data.results, [{ key: `srp|${id}`, ok: true, v: 'take1', bytes: mp3.length }]);
+  const g = await get(`srp|${id}`);
+  assert.equal(g.status, 200);
+  assert.equal(g.headers.get('content-type'), 'audio/mpeg');
+  assert.equal(g.headers.get('x-audio-version'), 'take1');
+  assert.deepEqual([...new Uint8Array(await g.arrayBuffer())], [...mp3]);
+  // Someone else's song, a file outside the song, a missing file, a key that doesn't match: refused.
+  assert.equal((await link(b, [{ key: `srp|${id}`, projectId: id, path: media, v: 'x' }])).data.results[0].status, 404);
+  const bad = await link(a, [
+    { key: `srp|${id}`, projectId: id, path: `${me}/other/rec.mp3`, v: 'x' },
+    { key: `srp|${id}`, projectId: id, path: `${me}/${id}/missing.mp3`, v: 'x' },
+    { key: 'srp|nope', projectId: id, path: media, v: 'x' },
+    { key: `crp|${id}`, projectId: id, path: media, v: 'x' },
+    { key: `srp|${id}`, projectId: id, path: media, v: 'bad version!' },
+  ]);
+  assert.deepEqual(bad.data.results.map(x => x.status), [403, 404, 400, 400, 400]);
+  assert.equal((await get(`srp|${id}`)).headers.get('x-audio-version'), 'take1', 'still the take');
+  // Signed out, a bad widget code, or too many at once: refused.
+  assert.equal((await new Client().req('/api/widget/audio/link', { method: 'POST', body: { token, links: [{ key: `srp|${id}`, projectId: id, path: media, v: 'x' }] } })).status, 401);
+  assert.equal((await link(a, [{ key: `srp|${id}`, projectId: id, path: media, v: 'x' }], 'short')).status, 400);
+  assert.equal((await link(a, Array.from({ length: 21 }, () => ({ key: `srp|${id}`, projectId: id, path: media, v: 'x' })))).status, 400);
+  // Off the widget: the widget can't fetch it, and the take itself is untouched.
+  assert.deepEqual((await link(a, [{ key: `srp|${id}`, projectId: id, path: '' }])).data.results, [{ key: `srp|${id}`, ok: true, v: null }]);
+  assert.equal((await get(`srp|${id}`)).status, 404);
+  assert.equal((await fetch(mediaUrl, { headers: { Cookie: a.cookie } })).status, 200, 'the take is still there');
+});
+
 await test('logout ends the session', async () => {
   const a = await newUser();
   assert.equal((await a.req('/api/auth/logout', { method: 'POST' })).status, 200);

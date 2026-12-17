@@ -13,7 +13,7 @@
   const PROJECTS_KEY = 'crp-projects', ACTIVE_KEY = 'crp-active-project-id';
   const IDLE_MS = Number(window.__srsWidgetAudioIdleMs) || 8000; // tests shorten it
   const CHECK_MS = Math.min(4000, IDLE_MS);
-  const RETRY_MS = 2 * 60 * 1000, MAP_MAX = 120, BITRATE = 96000;
+  const RETRY_MS = 2 * 60 * 1000, MAP_MAX = 80, BITRATE = 96000;
   // What changes the sound of a saved song (not its name, notes, archive flag or which part is selected).
   const SOUND_FIELDS = ['instrument', 'mode', 'sound', 'octave', 'capo', 'transpose', 'rows', 'bpm', 'beats', 'loop', 'key', 'beatMaker', 'parts'];
 
@@ -23,7 +23,8 @@
   };
   const readMap = () => { try { const m = JSON.parse(ls.get(MAP_KEY) || '{}'); return m && typeof m === 'object' ? m : {}; } catch { return {}; } };
   function writeMap(m) {
-    const keys = Object.keys(m);
+    // Chord Rider copies only (Song Rider keeps its own entries): the server keeps the newest MAP_MAX as well.
+    const keys = Object.keys(m).filter(k => k.startsWith('crp|'));
     if (keys.length > MAP_MAX) keys.sort((a, b) => (m[a]?.at || 0) - (m[b]?.at || 0)).slice(0, keys.length - MAP_MAX).forEach(k => delete m[k]);
     ls.set(MAP_KEY, JSON.stringify(m));
   }

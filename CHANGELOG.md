@@ -53,6 +53,19 @@
 - The sounds are served by the app itself and kept on the device after first use, so they load faster
   and work offline. The old General MIDI sounds remain as an automatic backup.
 
+### Widget 1.8: Song Rider songs play their newest take
+- **▶ on a Song Rider song that isn't linked to Chord Rider plays its newest audio**: the last take you
+  recorded or audio file you uploaded to it (its recordings list), right on the phone. Archived Song Rider
+  songs too. Delete that take and the one before it plays; with none left, Play opens the suite as before.
+  Linked songs still play their Chord Rider song (or their own newest take while that has no copy yet).
+- How: signed in, Song Rider tells the server which file in your cloud recordings is each song's newest
+  (`/api/widget/audio/link`), under the widget's code. Nothing is copied: the widget fetches that one file.
+  It needs the take to be saved to the cloud and Song Rider opened since.
+- The widget plays any audio format Song Rider keeps (MP3, WAV, M4A, OGG, WebM), files up to 64 MB, and
+  keeps up to 200 MB of songs on the phone.
+- Fixed: audio copies of songs that hadn't changed for 4 months could be cleared away while the widget
+  still offered to play them. Now only the copies of widgets nobody has used for 4 months are cleared.
+
 ### Widget 1.7: Play right from the Home screen
 - **▶ Play on the widget plays the song on your phone**, without opening the suite. While it plays, ▶
   becomes Ⅱ Pause, the song bar says "Playing", and a notification and the lock screen show Pause and

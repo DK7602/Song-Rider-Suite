@@ -126,14 +126,16 @@
     ls.set(PARTS_KEY, JSON.stringify(parts));
     return parts;
   }
-  // Songs with an audio copy (widget-audio.js) play on the widget itself: audio is the copy's version, audioKey
-  // the song it belongs to (a linked Song Rider song plays its Chord Rider song).
+  // Songs with audio play on the widget itself: audio is the version, audioKey the audio's song. A Chord Rider
+  // song plays its rendered copy (widget-audio.js); a Song Rider song linked to one plays that song's copy, and
+  // any other Song Rider song (or a linked one whose Chord Rider song has no copy yet) plays its newest take or
+  // uploaded audio (song-rider/app.js, shareWidgetAudio).
   function withAudio(part, app) {
     if (!part) return null;
     let map = {}; try { map = JSON.parse(ls.get(AUDIO_KEY) || '{}') || {}; } catch {}
     const mark = x => {
       if (!x || x.id == null) return x;
-      const key = app === 'crp' ? 'crp|' + x.id : x.linked ? 'crp|' + x.linked : null, v = key && map[key]?.v;
+      const key = app === 'crp' ? 'crp|' + x.id : x.linked && map['crp|' + x.linked]?.v ? 'crp|' + x.linked : 'srp|' + x.id, v = map[key]?.v;
       const { audio, audioKey, ...rest } = x;
       return v ? { ...rest, audio: clip(v, 64), audioKey: key } : rest;
     };

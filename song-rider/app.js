@@ -17326,8 +17326,103 @@ async function init(){
   try{ window.__SRP_INIT_DONE=true; window.dispatchEvent(new Event('srp-init-done')); }catch{}
 }
 
+// The widget's ▶ on a Song Rider song that isn't linked to a Chord Rider song plays the song's newest audio: the
+// last take or audio file uploaded to the cloud (recordings list). Signed in, this page tells the server which
+// file that is, under the widget's code (POST /api/widget/audio/link; nothing is copied), and notes it in
+// srs-widget-audio-v1 so the widget feed marks the song playable (../widget-link.js).
+const WIDGET_AUDIO_MAP_KEY = "srs-widget-audio-v1", WIDGET_FEED_TOKEN_KEY = "srs-widget-feed-token";
+const WIDGET_SRP_AUDIO_MAX = 300, WIDGET_AUDIO_LINKS_PER_CALL = 20;
+const widgetAudioShare = { busy:false, retryAt:0, started:false };
+
+function newestCloudAudio(project){
+  let best = null;
+  for(const e of getCloudAudioManifest(project)){
+    if(!e || !e.id || !e.path || e.deleted) continue;
+    if(!best || (Number(e.createdAt) || 0) > (Number(best.createdAt) || 0)) best = e;
+  }
+  return best;
+}
+
+function widgetAudioVersion(e){
+  const s = `${e.id}|${e.path}|${Number(e.size) || 0}|${e.contentType || ""}`;
+  let a = 0x811c9dc5, b = 0x9747b28c;
+  for(let i = 0; i < s.length; i++){
+    const c = s.charCodeAt(i);
+    a = Math.imul(a ^ c, 0x01000193) >>> 0;
+    b = Math.imul(b ^ c, 0x5bd1e995) >>> 0;
+  }
+  return a.toString(16).padStart(8, "0") + b.toString(16).padStart(8, "0");
+}
+
+async function shareWidgetAudio(){
+  if(widgetAudioShare.busy || Date.now() < widgetAudioShare.retryAt || document.hidden) return;
+  let token = "";
+  try{ token = localStorage.getItem(WIDGET_FEED_TOKEN_KEY) || ""; }catch{}
+  if(!/^[A-Za-z0-9_-]{22,128}$/.test(token) || !cloudSignedIn()) return;
+  let map = {};
+  try{ map = JSON.parse(localStorage.getItem(WIDGET_AUDIO_MAP_KEY) || "{}") || {}; }catch{}
+  const cur = String(state.project?.id || "");
+  const projects = ensureLibrary().list.filter(p => p && p.id)
+    .sort((a,b) => (String(b.id) === cur) - (String(a.id) === cur) || (Number(b.updatedAt) || 0) - (Number(a.updatedAt) || 0));
+  const todo = [], seen = new Set();
+  let shared = 0;
+  for(const p of projects){
+    const key = "srp|" + p.id, e = newestCloudAudio(p);
+    seen.add(key);
+    if(!e || shared >= WIDGET_SRP_AUDIO_MAX){
+      if(map[key]) todo.push({ key, projectId:String(p.id), path:"", v:"" });
+      continue;
+    }
+    shared++;
+    const v = widgetAudioVersion(e);
+    if(map[key]?.sig !== v) todo.push({ key, projectId:String(p.id), path:String(e.path), v });
+  }
+  // Songs no longer in this library (deleted): off the widget.
+  for(const key of Object.keys(map)) if(key.startsWith("srp|") && !seen.has(key)) todo.push({ key, projectId:key.slice(4), path:"", v:"" });
+  if(!todo.length) return;
+  widgetAudioShare.busy = true;
+  let changed = false;
+  try{
+    for(let i = 0; i < todo.length; i += WIDGET_AUDIO_LINKS_PER_CALL){
+      const batch = todo.slice(i, i + WIDGET_AUDIO_LINKS_PER_CALL);
+      const res = await fetch("/api/widget/audio/link", { method:"POST", credentials:"same-origin", cache:"no-store",
+        headers:{ "Content-Type":"application/json" }, body:JSON.stringify({ token, links:batch }) });
+      const data = await res.json().catch(() => null);
+      if(!res.ok || !Array.isArray(data?.results)) throw Object.assign(new Error(data?.error || `Widget audio link failed (${res.status})`), { status:res.status });
+      try{ map = JSON.parse(localStorage.getItem(WIDGET_AUDIO_MAP_KEY) || "{}") || {}; }catch{} // Chord Rider may have written meanwhile
+      for(const r of data.results){
+        const want = batch.find(x => x.key === r.key);
+        if(!want) continue;
+        if(r.ok && !want.path) delete map[r.key];
+        else if(r.ok) map[r.key] = { sig:want.v, v:r.v, at:Date.now(), bytes:Number(r.bytes) || 0 };
+        else if(r.status === 403 || r.status === 415 || /Media object/.test(r.error || "")) map[r.key] = { sig:want.v, v:null, at:Date.now() }; // try again when the newest audio changes
+        else { widgetAudioShare.retryAt = Date.now() + 2 * 60 * 1000; continue; } // not on the server yet
+        changed = true;
+      }
+      try{ localStorage.setItem(WIDGET_AUDIO_MAP_KEY, JSON.stringify(map)); }catch{}
+    }
+  }catch(err){
+    widgetAudioShare.retryAt = Date.now() + 2 * 60 * 1000;
+    if(err?.status && err.status !== 401) console.warn("Widget audio link failed", err); // quiet when offline or signed out
+  }finally{
+    widgetAudioShare.busy = false;
+    if(changed) window.SRSWidgetLink?.changed?.();
+  }
+}
+
+function startWidgetAudioShare(){
+  if(widgetAudioShare.started || !window.SRSWidgetLink || window.SRSWidgetLink.embedded) return;
+  widgetAudioShare.started = true;
+  const run = () => { shareWidgetAudio().catch(() => {}); };
+  const every = Number(window.__srsWidgetAudioShareMs) || 15000; // tests set it shorter
+  setTimeout(run, Math.min(2500, every));
+  setInterval(run, every);
+  document.addEventListener("visibilitychange", () => { if(!document.hidden) setTimeout(run, 1500); });
+}
+
 function registerWidgetLink(){
   if(!window.SRSWidgetLink?.register) return;
+  try{ startWidgetAudioShare(); }catch(err){ console.warn("Widget audio setup failed", err); }
   const isLinked = () => typeof window.CRP_SRP_isCurrentProjectLinked === "function" && !!window.CRP_SRP_isCurrentProjectLinked();
   const isPlaying = () => isLinked() ? !!window.__SRP_LINKED_PLAYING : !!state.instrumentOn;
   const detail = p => [Number(p?.bpm) > 0 ? `${Math.round(Number(p.bpm))} BPM` : "", String(p?.crpKey || "").trim(), p?.linkedCrpProjectId ? "linked" : ""].filter(Boolean).join(" · ");

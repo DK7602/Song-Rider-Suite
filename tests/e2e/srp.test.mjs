@@ -1506,6 +1506,57 @@ await test('widget links: a song opens from its link, Record a take records in i
   await ctx.close();
 });
 
+await test('widget Play on a Song Rider song not linked to Chord Rider: the newest take or uploaded audio plays, pointed to under the widget code (signed in)', async () => {
+  const user = await newUser();
+  const { ctx, page } = await device(browser, user, { phone: true, init: () => { window.__srsWidgetAudioShareMs = 1000; } });
+  const links = []; page.on('request', (r) => { if (r.url().includes('/api/widget/audio/link')) links.push(JSON.parse(r.postData())); });
+  const tok = 'tokSRPA_' + uniq() + 'abcdefghijklmnopqrstu';
+  await open(page, `${SRP}&srsWidgetFeed=${tok}`);
+  await typeFull(page, 'first card');
+  await sleep(3500);
+  const upload = async (name, buffer) => {
+    const chooser = page.waitForEvent('filechooser');
+    await page.click('#uploadAudioBtn');
+    await (await chooser).setFiles({ name, mimeType: 'audio/wav', buffer });
+  };
+  const takes = async () => {
+    const p = (await stored(page)).find((x) => (x.cloudAudioManifest || []).length);
+    return p ? { id: p.id, live: p.cloudAudioManifest.filter((e) => !e.deleted).sort((a, b) => b.createdAt - a.createdAt) } : { live: [] };
+  };
+  await upload('take.wav', wav());
+  let t; for (let i = 0; i < 60 && !(t = await takes()).live.length; i++) await sleep(500);
+  assert.equal(t.live.length, 1, 'the audio reached the cloud');
+  const key = 'srp|' + t.id;
+  const audioNow = () => page.evaluate(async ({ tok, key }) => {
+    const r = await fetch('/api/widget/audio?key=' + encodeURIComponent(key), { headers: { Authorization: 'Bearer ' + tok } });
+    const b = new Uint8Array(await r.arrayBuffer());
+    return { status: r.status, type: r.headers.get('content-type'), v: r.headers.get('x-audio-version'), n: b.length, head: String.fromCharCode(...b.slice(0, 4)) };
+  }, { tok, key });
+  const feedNow = async () => (await page.evaluate(async (t) => (await fetch('/api/widget/feed', { headers: { Authorization: 'Bearer ' + t } })).json(), tok)).feed;
+  const until = async (fn, what) => { let v; for (let i = 0; i < 80; i++) { v = await fn(); if (v) return v; await sleep(400); } assert.fail(what); };
+  const a1 = await until(async () => { const a = await audioNow(); return a.status === 200 && a; }, 'the widget can fetch the take');
+  assert.deepEqual([a1.type, a1.head, a1.n], ['audio/wav', 'RIFF', wav().length]);
+  assert.ok(links.some((l) => l.token === tok && l.links.some((x) => x.key === key && x.path === t.live[0].path)), 'it points at the file in the cloud (nothing is copied)');
+  let f = await until(async () => { const f = await feedNow(); return f?.srp?.current?.audio === a1.v && f; }, 'the feed marks the song playable');
+  assert.equal(f.srp.current.audioKey, key);
+  assert.equal(f.srp.list.find((x) => x.id === t.id)?.audioKey, key);
+  // A newer upload plays instead; delete it and the one before plays again; delete that and Play opens the suite.
+  const w2 = wav(); w2.writeInt16LE(1234, 60);
+  await upload('take2.wav', w2);
+  const a2 = await until(async () => { const a = await audioNow(); return a.status === 200 && a.v !== a1.v && a; }, 'the newer upload plays');
+  t = await takes();
+  assert.equal(t.live.length, 2);
+  await page.click(`[data-recording-rec-id="${t.live[0].id}"] button[title="Delete recording"]`);
+  await until(async () => (await audioNow()).v === a1.v, 'after deleting the newest, the one before plays');
+  await page.click(`[data-recording-rec-id="${t.live[1].id}"] button[title="Delete recording"]`);
+  await until(async () => (await audioNow()).status === 404, 'no audio left: nothing to play');
+  f = await until(async () => { const f = await feedNow(); return f?.srp?.current && !f.srp.current.audio && f; }, 'the feed no longer marks it');
+  assert.equal(f.srp.current.audioKey, undefined);
+  assert.ok(a2.v);
+  noErrors(page);
+  await ctx.close();
+});
+
 await browser.close();
 console.log(`\n${passes} passed, ${failures} failed`);
 process.exit(failures ? 1 : 0);
