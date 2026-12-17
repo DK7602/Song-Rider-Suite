@@ -302,6 +302,63 @@ async function main() {
     assert.equal(await page.inputValue('#projectName'), 'Alpha Song 2');
   });
 
+  await test('widget Archive and cloud dot: archived songs are posted apart from the list and open from a link; red only when the server turns an upload down', async open => {
+    const page = await open(PHONE);
+    const posts = []; page.on('request', r => { if (r.url().includes('/api/widget/feed') && r.method() === 'POST') posts.push(JSON.parse(r.postData())); });
+    await page.evaluate(() => {
+      const now = Date.now();
+      localStorage.setItem('crp-projects', JSON.stringify([
+        { id: 'p-a', name: 'Alpha Song', bpm: 100, rows: [[{ type: 'chord', value: 'Am' }]], updatedAt: now },
+        { id: 'p-old', name: 'Old Archived', bpm: 84, rows: [[{ type: 'chord', value: 'D' }]], archived: true, updatedAt: now - 9000 },
+      ]));
+      localStorage.setItem('crp-active-project-id', 'p-a');
+      // What Song Rider left last time: a check for other devices' changes cut short, and an error from an older build.
+      localStorage.setItem('srs-widget-parts-v1', JSON.stringify({ srp: { current: null, list: [{ id: 's1', name: 'Hook', detail: '', updatedAt: 1 }],
+        archived: [{ id: 's-old', name: 'Retired Verse', detail: '', updatedAt: 2 }], sync: { signedIn: true, state: 'syncing', pending: 0 } } }));
+    });
+    const tok = 'tokARC_' + uniq() + 'abcdefghijklmnopqrstu';
+    await page.goto(`${BASE}/index.html?workspace=chord-rider&srsWidget=1&srsWidgetFeed=${tok}&srsProject=p-old`, { waitUntil: 'networkidle' });
+    assert.equal(await page.inputValue('#projectName'), 'Old Archived', 'an archived song opens from its widget link');
+    for (let i = 0; i < 40 && !posts.length; i++) await sleep(250);
+    const got = await page.evaluate(async t => (await fetch('/api/widget/feed', { headers: { Authorization: 'Bearer ' + t } })).json(), tok);
+    assert.deepEqual(got.feed.crp.list.map(x => x.name), ['Alpha Song'], 'archived songs stay off the song list');
+    assert.deepEqual(got.feed.crp.archived.map(x => [x.id, x.name, x.detail]), [['p-old', 'Old Archived', '84 BPM']]);
+    assert.equal(got.feed.crp.current.id, 'p-old');
+    assert.deepEqual(got.feed.srp.archived.map(x => x.name), ['Retired Verse'], "Song Rider's archive is kept");
+    assert.equal(got.feed.srp.sync.state, 'ok', 'Song Rider is not running, so it is not still saving');
+    // An error kept from an older build (maybe only a dropped connection): songs waiting show as not uploaded, not failed.
+    await page.evaluate(() => {
+      const parts = JSON.parse(localStorage.getItem('srs-widget-parts-v1'));
+      parts.srp.sync = { signedIn: true, state: 'error', pending: 2 };
+      localStorage.setItem('srs-widget-parts-v1', JSON.stringify(parts));
+      localStorage.removeItem('srs-widget-feed-sent-v1');
+      window.SRSWidgetLink.publish();
+    });
+    await sleep(800);
+    const got2 = await page.evaluate(async t => (await fetch('/api/widget/feed', { headers: { Authorization: 'Bearer ' + t } })).json(), tok);
+    assert.deepEqual([got2.feed.srp.sync.state, got2.feed.srp.sync.pending], ['pending', 2]);
+    // The rules the pages use.
+    const rules = await page.evaluate(() => {
+      const f = (s) => { const r = window.SRSWidgetLink.syncOf(s); return r.state + (r.note ? ':' + r.note : ''); };
+      const net = new TypeError('Failed to fetch'), err = (status, message = 'x') => Object.assign(new Error(message), { status });
+      return [
+        f({ signedIn: false, pending: 3 }),
+        f({ signedIn: true, pending: 0 }),
+        f({ signedIn: true, pending: 0, syncing: true }),
+        f({ signedIn: true, pending: 2, syncing: true }),
+        f({ signedIn: true, pending: 2, error: net }),
+        f({ signedIn: true, pending: 0, error: net, uploading: true }),
+        f({ signedIn: true, pending: 0, error: Object.assign(new Error('The operation was aborted.'), { name: 'AbortError' }) }),
+        f({ signedIn: true, pending: 0, error: err(503) }),
+        f({ signedIn: true, pending: 1, error: err(500) }),
+        f({ signedIn: true, pending: 0, error: err(401, 'Please log in.') }),
+        f({ signedIn: true, pending: 0, error: err(413), uploading: true }),
+        f({ signedIn: true, pending: 1, error: err(409, 'Song changed elsewhere') }),
+      ];
+    });
+    assert.deepEqual(rules, ['local', 'ok', 'ok', 'syncing', 'pending', 'ok', 'ok', 'ok', 'error:server error 500', 'error:signed out', 'error:song too large', 'error:Song changed elsewhere']);
+  });
+
   await test('widget link to another song while a never-saved song is open: asks first, keeps the unsaved song, then opens the picked one', async open => {
     const page = await open(PHONE);
     await page.evaluate(() => localStorage.setItem('crp-projects', JSON.stringify([{ id: 'p-a', name: 'Alpha Song', bpm: 100, rows: [[{ type: 'chord', value: 'Am' }]], updatedAt: Date.now() }])));

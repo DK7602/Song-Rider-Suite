@@ -210,9 +210,9 @@ final class Widgets {
         if (layout == R.layout.widget_song) return v;
 
         String tab = tab(c, widgetId);
-        int[][] tabs = {{R.id.tabCrp, R.id.tabCrpBg, R.id.tabCrpText}, {R.id.tabSrp, R.id.tabSrpBg, R.id.tabSrpText}};
-        String[] names = {"crp", "srp"};
-        for (int i = 0; i < 2; i++) {
+        int[][] tabs = {{R.id.tabCrp, R.id.tabCrpBg, R.id.tabCrpText}, {R.id.tabSrp, R.id.tabSrpBg, R.id.tabSrpText}, {R.id.tabArc, R.id.tabArcBg, R.id.tabArcText}};
+        String[] names = {"crp", "srp", "arc"};
+        for (int i = 0; i < tabs.length; i++) {
             boolean on = names[i].equals(tab);
             panel(v, tabs[i][1], on ? pal.accent : pal.panel, on ? 255 : 200);
             v.setTextColor(tabs[i][2], on ? pal.onAccent : pal.text);
@@ -230,9 +230,11 @@ final class Widgets {
             .setData(Uri.parse("songridersuite://songs/" + widgetId));
         v.setRemoteAdapter(R.id.list, svc);
         v.setEmptyView(R.id.list, R.id.empty);
-        v.setTextViewText(R.id.empty, feed == null ? notLinkedWords(c) + "." : (tab.equals("srp") ? "No Song Rider songs yet." : "No Chord Rider songs yet."));
+        v.setTextViewText(R.id.empty, feed == null ? notLinkedWords(c) + "."
+            : tab.equals("arc") ? "No archived songs. Songs you move to the Archive in Chord Rider or Song Rider show here."
+            : tab.equals("srp") ? "No Song Rider songs yet." : "No Chord Rider songs yet.");
         v.setTextColor(R.id.empty, pal.muted);
-        v.setOnClickPendingIntent(R.id.empty, open(c, tab, null, null));
+        v.setOnClickPendingIntent(R.id.empty, open(c, tab.equals("arc") ? Feed.app(feed) : tab, null, null));
         int flags = PendingIntent.FLAG_UPDATE_CURRENT | (Build.VERSION.SDK_INT >= 31 ? PendingIntent.FLAG_MUTABLE : 0);
         Intent template = new Intent(c, OpenActivity.class).setData(Uri.parse("songridersuite://song/" + widgetId))
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
@@ -240,10 +242,15 @@ final class Widgets {
         return v;
     }
 
+    /** The list tab: crp, srp or arc (the Archive). */
     static String tab(Context c, int widgetId) {
         String t = Suite.prefs(c).getString("tab_" + widgetId, null);
         if (t == null) t = Feed.app(Feed.get(c)).equals("srp") ? "srp" : "crp";
-        return t;
+        return cleanTab(t);
+    }
+
+    static String cleanTab(String t) {
+        return "srp".equals(t) || "arc".equals(t) ? t : "crp";
     }
 
     // ---- the mini widget and the one-button widget -----------------------------------------------------------

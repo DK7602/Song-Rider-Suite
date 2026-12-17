@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Tall size: the song in view, a scrolling list of Chord Rider or Song Rider songs (tap one to open it), then the buttons.
+<!-- Tall size: the song in view, a scrolling list of Chord Rider or Song Rider songs or the Archive (tap one to open it), then the buttons.
      Art is drawn from the suite in each skin (tools/render-art.mjs); the 24k gold frame is tools/make-extras.py. -->
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@android:id/background"
@@ -41,18 +41,23 @@
                 </FrameLayout>
             </LinearLayout>
         </FrameLayout>
+        <!-- Three tabs: Chord Rider songs, Song Rider songs, and the Archive of both. The cloud line sits under them. -->
         <LinearLayout android:id="@+id/tabs" android:layout_width="match_parent" android:layout_height="36dp" android:layout_marginTop="5dp" android:orientation="horizontal" android:gravity="center_vertical">
-            <FrameLayout android:id="@+id/tabCrp" android:layout_width="wrap_content" android:layout_height="match_parent" android:layout_marginEnd="4dp">
+            <FrameLayout android:id="@+id/tabCrp" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1.2" android:layout_marginEnd="4dp">
                 <ImageView android:id="@+id/tabCrpBg" android:layout_width="match_parent" android:layout_height="match_parent" android:scaleType="fitXY" android:src="@drawable/pill" android:importantForAccessibility="no" />
-                <TextView android:id="@+id/tabCrpText" android:layout_width="wrap_content" android:layout_height="match_parent" android:gravity="center" android:paddingStart="14dp" android:paddingEnd="14dp" android:textSize="13sp" android:textStyle="bold" android:textColor="#F4F0E7" android:text="Chord Rider" />
+                <TextView android:id="@+id/tabCrpText" android:layout_width="match_parent" android:layout_height="match_parent" android:gravity="center" android:paddingStart="8dp" android:paddingEnd="8dp" android:maxLines="1" android:autoSizeTextType="uniform" android:autoSizeMinTextSize="9sp" android:autoSizeMaxTextSize="13sp" android:autoSizeStepGranularity="0.5sp" android:textSize="13sp" android:textStyle="bold" android:textColor="#F4F0E7" android:text="Chord Rider" />
             </FrameLayout>
-            <FrameLayout android:id="@+id/tabSrp" android:layout_width="wrap_content" android:layout_height="match_parent" android:layout_marginEnd="4dp">
+            <FrameLayout android:id="@+id/tabSrp" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1.15" android:layout_marginEnd="4dp">
                 <ImageView android:id="@+id/tabSrpBg" android:layout_width="match_parent" android:layout_height="match_parent" android:scaleType="fitXY" android:src="@drawable/pill" android:importantForAccessibility="no" />
-                <TextView android:id="@+id/tabSrpText" android:layout_width="wrap_content" android:layout_height="match_parent" android:gravity="center" android:paddingStart="14dp" android:paddingEnd="14dp" android:textSize="13sp" android:textStyle="bold" android:textColor="#F4F0E7" android:text="Song Rider" />
+                <TextView android:id="@+id/tabSrpText" android:layout_width="match_parent" android:layout_height="match_parent" android:gravity="center" android:paddingStart="8dp" android:paddingEnd="8dp" android:maxLines="1" android:autoSizeTextType="uniform" android:autoSizeMinTextSize="9sp" android:autoSizeMaxTextSize="13sp" android:autoSizeStepGranularity="0.5sp" android:textSize="13sp" android:textStyle="bold" android:textColor="#F4F0E7" android:text="Song Rider" />
             </FrameLayout>
-            <TextView android:id="@+id/syncText" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:gravity="end" android:singleLine="true" android:ellipsize="end" android:textSize="11sp" android:textColor="#AAA497" android:paddingEnd="2dp" />
-            <ImageView android:id="@+id/btnRefresh" android:layout_width="36dp" android:layout_height="36dp" android:padding="8dp" android:src="@drawable/ic_refresh" android:contentDescription="Refresh your songs" />
+            <FrameLayout android:id="@+id/tabArc" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="0.95" android:layout_marginEnd="4dp">
+                <ImageView android:id="@+id/tabArcBg" android:layout_width="match_parent" android:layout_height="match_parent" android:scaleType="fitXY" android:src="@drawable/pill" android:importantForAccessibility="no" />
+                <TextView android:id="@+id/tabArcText" android:layout_width="match_parent" android:layout_height="match_parent" android:gravity="center" android:paddingStart="8dp" android:paddingEnd="8dp" android:maxLines="1" android:autoSizeTextType="uniform" android:autoSizeMinTextSize="9sp" android:autoSizeMaxTextSize="13sp" android:autoSizeStepGranularity="0.5sp" android:textSize="13sp" android:textStyle="bold" android:textColor="#F4F0E7" android:text="Archive" />
+            </FrameLayout>
+            <ImageView android:id="@+id/btnRefresh" android:layout_width="34dp" android:layout_height="36dp" android:padding="8dp" android:src="@drawable/ic_refresh" android:contentDescription="Refresh your songs" />
         </LinearLayout>
+        <TextView android:id="@+id/syncText" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="2dp" android:gravity="end" android:maxLines="1" android:ellipsize="end" android:textSize="11sp" android:textColor="#AAA497" android:paddingStart="4dp" android:paddingEnd="8dp" />
         <FrameLayout android:id="@+id/listBox" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:layout_marginTop="4dp">
             <ImageView android:id="@+id/listBg" android:layout_width="match_parent" android:layout_height="match_parent" android:scaleType="fitXY" android:src="@drawable/panel" android:importantForAccessibility="no" />
             <ListView android:id="@+id/list" android:layout_width="match_parent" android:layout_height="match_parent" android:divider="@null" android:dividerHeight="0dp" android:paddingTop="3dp" android:paddingBottom="3dp" android:clipToPadding="false" />

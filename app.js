@@ -1741,31 +1741,33 @@
   function localOwner(){try{return localStorage.getItem(LOCAL_OWNER_KEY)}catch{return null}} // null: written by an older build
   function setLocalOwner(id){localStorage.setItem(LOCAL_OWNER_KEY,String(id||''));}
   function canUpload(){return !!accountUser&&!IS_PLAYBACK_BRIDGE&&localOwner()===String(accountUser.id);}
-  let syncRun=null,syncAgain=null,lastPullAt=0,cloudPollTimer=null,cloudPullTimer=null;
+  let syncRun=null,syncAgain=null,lastPullAt=0,cloudPollTimer=null,cloudPullTimer=null,lastCloudError=null,lastCloudErrorUploading=false;
   function requestCloudPush(){if(canUpload())syncWithCloud({pull:false}).catch(()=>{});}
   // One sync runs at a time; requests made meanwhile fold into one follow-up pass.
   function syncWithCloud({pull=true}={}){
     if(!canUpload())return Promise.resolve(null);
     if(syncRun){syncAgain={pull:pull||!!syncAgain?.pull};return syncRun;}
     syncRun=(async()=>{
-      const result={pulled:0,pushed:0,conflicts:0};
+      const result={pulled:0,pushed:0,conflicts:0};let uploading=false;
       try{
         cloudSyncState='syncing';updateAccountSummary();
         for(let next={pull};next;next=syncAgain){
           syncAgain=null;
           if(next.pull){
+            uploading=false;
             const d=await api('/api/projects');
             if(!canUpload())break;
             lastPullAt=Date.now();
             persistEditorLocally(); // anything typed during the request counts as a local edit
             result.pulled+=mergeCloudSnapshot(d.projects||[],d.deleted||[]);
           }
+          uploading=true;
           const r=await pushLocalChanges();result.pushed+=r.pushed;result.conflicts+=r.conflicts;
         }
-        cloudSyncState='ready';clearSaveProblem('cloud');
+        cloudSyncState='ready';lastCloudError=null;clearSaveProblem('cloud');
         return result;
       }catch(e){
-        cloudSyncState='error';setSaveProblem('cloud',cloudSaveReason(e));throw e;
+        cloudSyncState='error';lastCloudError=e;lastCloudErrorUploading=uploading;setSaveProblem('cloud',cloudSaveReason(e));throw e;
       }finally{syncRun=null;syncAgain=null;updateAccountSummary();renderProjects();}
     })();
     return syncRun;
@@ -3110,14 +3112,16 @@
     hasCurrent:()=>true,
     part(){
       const all=localProjects(),meta=canUpload()?readSyncMeta():null,legacy=meta?readLegacyPending():null;
-      let pending=0;if(meta)for(const p of all)if(isDirty(p,meta[String(p.id)],legacy))pending++;
+      let pending=0;if(meta){for(const p of all)if(isDirty(p,meta[String(p.id)],legacy))pending++;pending+=Object.keys(readLocalDeletes()).length;}
       const detail=p=>[Number(p?.bpm)>0?`${clampBpm(p.bpm)} BPM`:'',String(p?.key||'').trim()].filter(Boolean).join(' · ');
-      const list=all.filter(p=>!p.archived).sort((a,b)=>(Number(b.updatedAt)||0)-(Number(a.updatedAt)||0)).slice(0,40)
+      const rows=(ps,n)=>ps.sort((a,b)=>(Number(b.updatedAt)||0)-(Number(a.updatedAt)||0)).slice(0,n)
         .map(p=>({id:String(p.id),name:p.name||'Untitled',detail:detail(p),updatedAt:Number(p.updatedAt)||0}));
       const cur=state.currentProjectId?findLocal(state.currentProjectId):null;
       const name=$('projectName')?.value.trim()||cur?.name||'Unsaved song';
-      const state_=!canUpload()?'local':cloudSyncState==='error'?'error':pending?'pending':cloudSyncState==='ready'?'ok':'syncing';
-      return {current:{id:state.currentProjectId?String(state.currentProjectId):null,name,detail:detail({bpm:$('bpmInput')?.value,key:(k=>k?k.root+(k.minor?'m':''):'')(activeKey())})},list,sync:{signedIn:canUpload(),state:state_,pending}};
+      const error=cloudSyncState==='error'?lastCloudError:null;
+      return {current:{id:state.currentProjectId?String(state.currentProjectId):null,name,detail:detail({bpm:$('bpmInput')?.value,key:(k=>k?k.root+(k.minor?'m':''):'')(activeKey())})},
+        list:rows(all.filter(p=>!p.archived),40),archived:rows(all.filter(p=>p.archived),30),
+        sync:{signedIn:canUpload(),pending,syncing:cloudSyncState==='syncing',error,uploading:!!error&&lastCloudErrorUploading}};
     },
     // A song picked on the widget while a never-saved song is open: open it the way Projects does, which
     // asks about the unsaved song first. Resolves once it is open (never, if the person taps Cancel).

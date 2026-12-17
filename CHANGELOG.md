@@ -53,6 +53,18 @@
 - The sounds are served by the app itself and kept on the device after first use, so they load faster
   and work offline. The old General MIDI sounds remain as an automatic backup.
 
+### Widget 1.5: Archive tab, and a cloud dot you can trust
+- **Archive tab** on the tall widget, next to Chord Rider and Song Rider: your archived songs from both modules,
+  newest first, each marked with its module. Tap one to open it there. The ‹ › arrows stay on active songs.
+  The tabs share the row evenly and shrink their text to fit narrow widgets; the cloud words moved under them.
+- **"Cloud save failed" no longer shows for a dropped connection.** The widget showed red when any cloud
+  request failed, including a check for other devices' changes cut off when the phone put the app away, and
+  a stale "Saving to cloud" or red state left by the module you weren't using kept showing until you opened
+  it again. Now red means the server turned an upload down (or the account is signed out), and it names the
+  module and the reason (for example "Song Rider cloud save failed: signed out"). Songs waiting for a
+  connection show amber, "N songs not uploaded". A module that isn't open never shows "Saving". Chord Rider's
+  count of songs waiting also includes deletes not yet sent.
+
 ### Widget 1.4: pick a song with ‹ ›
 - ‹ › arrows on the song bar step through your songs on the widget, Chord Rider and Song Rider together,
   newest first. Play, Record a take and tapping the name use the song shown (a Chord Rider song records in

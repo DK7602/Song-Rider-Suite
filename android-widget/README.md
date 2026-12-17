@@ -2,7 +2,7 @@
 
 A small Android app for the Home screen: Chord Rider, Baby DAW and Song Rider circles over gold Track Master and
 Scale Rider bars, a song bar (the song in view, a cloud-save dot, Play, Stop, Record a take) and, when tall enough,
-a scrollable song list. Also a 2x1 mini widget, a 1x1 button widget, three Quick Settings tiles and a settings
+a scrollable song list with Chord Rider, Song Rider and Archive tabs. Also a 2x1 mini widget, a 1x1 button widget, three Quick Settings tiles and a settings
 screen. A tap opens the suite in the installed Song Rider Suite web app if there is one (Chrome's
 `org.chromium.webapk.*`), else Chrome, else the default browser.
 
@@ -44,10 +44,14 @@ hidden. The widget reads it with `GET /api/widget/feed` and `Authorization: Bear
 hash of the code, no login is involved, and feeds unused for 120 days are removed.
 
     {v:1, app:'crp'|'bd'|'srp', skin, at,
-     crp:{current:{id,name,detail}, list:[{id,name,detail,updatedAt}], sync:{signedIn,state,pending}},
+     crp:{current:{id,name,detail}, list:[{id,name,detail,updatedAt}], archived:[...same, up to 30],
+          sync:{signedIn,state,pending,note}},
      srp:{...same}}
 
 `sync.state` is `ok`, `syncing`, `pending`, `error` or `local` (not signed in); the dot is green, amber, red or grey.
+The pages work it out in `widget-link.js` (`syncOf`): `error` only when the server turned an upload down or the
+account is signed out (`note` says why, e.g. "signed out", "server error 500"); a dropped connection leaves songs
+`pending`. A part kept from the module that isn't open is never `syncing`.
 
 Links the suite understands: `srsProject=<id>` opens that song, `srsAction=record|play|stop`, and `srsNew=1`.
 Record asks "Record in <song>" or "+ New project"; Play plays straight away when the browser allows sound without

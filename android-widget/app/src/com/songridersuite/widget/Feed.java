@@ -27,7 +27,10 @@ final class Feed {
     static final int GREEN = 0xFF3FB950, AMBER = 0xFFF0B429, RED = 0xFFF85149, GREY = 0xFF8B949E;
 
     static JSONObject get(Context c) {
-        String s = Suite.prefs(c).getString(PREF_FEED, null);
+        return parse(Suite.prefs(c).getString(PREF_FEED, null));
+    }
+
+    static JSONObject parse(String s) {
         if (s == null) return null;
         try { return new JSONObject(s); } catch (Exception e) { return null; }
     }
@@ -99,6 +102,30 @@ final class Feed {
         return a == null ? new JSONArray() : a;
     }
 
+    /** The Archive tab: archived songs from Chord Rider and Song Rider together, newest first. Each copy gets
+     *  "app" (the page that opens it: crp or srp). */
+    static List<JSONObject> archived(JSONObject f) {
+        List<JSONObject> out = new ArrayList<>();
+        if (f == null) return out;
+        for (String part : new String[]{"crp", "srp"}) {
+            JSONObject p = f.optJSONObject(part);
+            JSONArray a = p == null ? null : p.optJSONArray("archived");
+            if (a == null) continue;
+            for (int i = 0; i < a.length(); i++) {
+                JSONObject o = a.optJSONObject(i);
+                if (o == null || o.optString("id", "").isEmpty()) continue;
+                try {
+                    JSONObject s = new JSONObject(o.toString());
+                    s.put("app", part);
+                    out.add(s);
+                } catch (JSONException ignored) {
+                }
+            }
+        }
+        Collections.sort(out, (x, y) -> Long.compare(y.optLong("updatedAt", 0), x.optLong("updatedAt", 0)));
+        return out;
+    }
+
     /** Every song on the widget, Chord Rider and Song Rider together, newest first. Each copy gets "app": the page
      *  that opens it (crp, or bd when Baby DAW was last in view, or srp). */
     static List<JSONObject> allSongs(JSONObject f) {
@@ -140,22 +167,31 @@ final class Feed {
 
     static Sync sync(Context c, JSONObject f) {
         if (f == null) return new Sync(GREY, "Not linked yet");
-        boolean signedIn = false, error = false, busy = false;
-        int pending = 0;
+        boolean signedIn = false, busy = false;
+        int pending = 0, errors = 0;
+        String errorPart = "", note = "";
         for (String k : new String[]{"crp", "srp"}) {
             JSONObject part = f.optJSONObject(k);
             JSONObject s = part == null ? null : part.optJSONObject("sync");
             if (s == null || !s.optBoolean("signedIn")) continue;
             signedIn = true;
             String st = s.optString("state");
-            if (st.equals("error")) error = true;
+            if (st.equals("error")) {
+                errors++;
+                errorPart = k;
+                if (note.isEmpty()) note = s.optString("note", "");
+            }
             if (st.equals("syncing")) busy = true;
             pending += Math.max(0, s.optInt("pending"));
         }
         String age = ago(f.optLong("at", 0));
         String when = age.isEmpty() ? "" : " · " + age;
         if (!signedIn) return new Sync(GREY, "On this phone only" + when);
-        if (error) return new Sync(RED, "Cloud save failed" + when);
+        // The server turned an upload down (a dropped connection only shows as songs not uploaded yet).
+        if (errors > 0) {
+            String who = errors == 1 ? (errorPart.equals("srp") ? "Song Rider" : "Chord Rider") + " cloud save failed" : "Cloud save failed";
+            return new Sync(RED, who + (note.isEmpty() ? "" : ": " + note) + when);
+        }
         if (pending > 0) return new Sync(AMBER, pending + (pending == 1 ? " song" : " songs") + " not uploaded" + when);
         if (busy) return new Sync(AMBER, "Saving to cloud" + when);
         return new Sync(GREEN, "All saved to cloud" + when);

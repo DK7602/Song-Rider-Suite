@@ -43,7 +43,7 @@ public class SuiteWidget extends AppWidgetProvider {
             return;
         }
         if (ACTION_TAB.equals(action) && id != AppWidgetManager.INVALID_APPWIDGET_ID) {
-            String tab = "srp".equals(intent.getStringExtra("value")) ? "srp" : "crp";
+            String tab = Widgets.cleanTab(intent.getStringExtra("value"));
             Suite.prefs(context).edit().putString("tab_" + id, tab).apply();
             AppWidgetManager m = AppWidgetManager.getInstance(context);
             m.updateAppWidget(id, Widgets.suite(context, id, m.getAppWidgetOptions(id)));

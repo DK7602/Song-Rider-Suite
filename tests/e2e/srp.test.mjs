@@ -1472,6 +1472,13 @@ await test('widget links: a song opens from its link, Record a take records in i
   const list = await stored(page);
   const one = list.find((p) => p.name === 'Song One');
   assert.ok(one, JSON.stringify(list.map((p) => p.name)));
+  // A third song, archived: it is posted for the widget's Archive tab, not its song list.
+  page.nextName = 'Song Old'; await page.click('#newProjectBtn'); await sleep(400);
+  const old = (await stored(page)).find((p) => p.name === 'Song Old');
+  await page.evaluate((id) => {
+    const k = Object.keys(localStorage).find((k) => k.startsWith('songrider_v25_projects::'));
+    const all = JSON.parse(localStorage.getItem(k)); all.find((p) => p.id === id).archived = true; localStorage.setItem(k, JSON.stringify(all));
+  }, old.id);
   const tok = 'tokSRP_' + uniq() + 'abcdefghijklmnopqrstu';
   await page.goto(`${SRP}&srsWidgetFeed=${tok}&srsProject=${encodeURIComponent(one.id)}&srsAction=record`, { waitUntil: 'load' });
   await page.waitForFunction(() => window.__SRP_INIT_DONE === true, null, { timeout: 20000 });
@@ -1488,7 +1495,13 @@ await test('widget links: a song opens from its link, Record a take records in i
   assert.equal(got.feed?.app, 'srp');
   assert.equal(got.feed?.srp?.current?.name, 'Song One');
   const listed = got.feed.srp.list.map((x) => x.name);
-  assert.ok(listed.includes('Song One') && listed.includes('Song Two'), JSON.stringify(listed));
+  assert.ok(listed.includes('Song One') && listed.includes('Song Two') && !listed.includes('Song Old'), JSON.stringify(listed));
+  assert.deepEqual(got.feed.srp.archived.map((x) => x.name), ['Song Old']);
+  assert.equal(got.feed.srp.sync.state, 'local');
+  // An archived song opens from its widget link (the Archive tab).
+  await page.goto(`${SRP}&srsWidgetFeed=${tok}&srsProject=${encodeURIComponent(old.id)}`, { waitUntil: 'load' });
+  await page.waitForFunction(() => window.__SRP_INIT_DONE === true, null, { timeout: 20000 });
+  await page.waitForFunction(() => /Song Old/.test(document.getElementById('projectPickerLabel')?.title || document.getElementById('projectPickerLabel')?.textContent || ''), null, { timeout: 10000 });
   noErrors(page);
   await ctx.close();
 });

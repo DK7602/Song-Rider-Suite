@@ -1,8 +1,8 @@
 // Song Rider Suite <-> the Android home-screen widget (android-widget/).
 //
 // 1. The widget makes a random token and adds it to every page it opens (?srsWidgetFeed=<token>). The page
-//    keeps it and posts a small "feed" to /api/widget/feed under it: the Chord Rider and Song Rider song lists,
-//    the song in view, and whether the latest work reached the cloud. The widget reads the feed back with the
+//    keeps it and posts a small "feed" to /api/widget/feed under it: the Chord Rider and Song Rider song lists
+//    (and their archives), the song in view, and whether the latest work reached the cloud. The widget reads the feed back with the
 //    same token. Song names only; no lyrics, chords or audio.
 // 2. Widget buttons open pages with ?srsAction=play|stop|record and/or ?srsProject=<id>. Chord Rider opens the
 //    song by naming it the active project before app.js restores it (the same hand-over Song Rider Pro uses).
@@ -17,7 +17,7 @@
   if (framed || q0.get('playbackBridge') === '1' || q0.get('lyricsOverlay') === '1') { window.SRSWidgetLink = noop; return; }
 
   const TOKEN_KEY = 'srs-widget-feed-token', PARTS_KEY = 'srs-widget-parts-v1', SENT_KEY = 'srs-widget-feed-sent-v1';
-  const ENDPOINT = '/api/widget/feed', LIST_MAX = 40;
+  const ENDPOINT = '/api/widget/feed', LIST_MAX = 40, ARCHIVE_MAX = 30;
   const isSrp = /\/song-rider\//.test(location.pathname);
   const ls = {
     get(k) { try { return localStorage.getItem(k); } catch { return null; } },
@@ -57,20 +57,64 @@
   const readParts = () => { try { const x = JSON.parse(ls.get(PARTS_KEY) || '{}'); return x && typeof x === 'object' ? x : {}; } catch { return {}; } };
   const clip = (s, n = 80) => String(s ?? '').trim().slice(0, n);
   const cleanItem = x => x && x.id != null ? { id: clip(x.id, 200), name: clip(x.name) || 'Untitled', detail: clip(x.detail, 60), updatedAt: Number(x.updatedAt) || 0 } : null;
+  const cleanList = (a, n) => (Array.isArray(a) ? a : []).map(cleanItem).filter(Boolean).slice(0, n);
+  // The cloud dot answers one question: is all of this person's work in the cloud?
+  //   ok: yes. pending/syncing: some songs are still only on this phone (offline, or the app was put away
+  //   mid-upload; they go up next time). error: the server turned an upload down, or the account is signed out.
+  // A dropped connection is not a failed save, and neither is a failed check for other devices' changes.
+  const NET_WORDS = /failed to fetch|load failed|networkerror|network request failed|network connection was lost|internet connection appears to be offline|err_internet|err_network|aborted|timed? ?out/i;
+  function isNetworkError(e) {
+    if (!e) return false;
+    if (Number(e.status) > 0) return false; // the server answered
+    if (e.name === 'AbortError' || e.name === 'TimeoutError') return true;
+    try { if (navigator.onLine === false) return true; } catch {}
+    return NET_WORDS.test(String(e.message || e));
+  }
+  function errorNote(e) {
+    const st = Number(e?.status) || 0;
+    if (st === 401 || st === 403) return 'signed out';
+    if (st === 413) return 'song too large';
+    if (st >= 500) return `server error ${st}`;
+    return clip(e?.message || e || 'unknown error', 48);
+  }
+  // From the page: { signedIn, pending, syncing, error, uploading } (uploading: the error came while sending work up).
+  function syncOf(s) {
+    const signedIn = !!s.signedIn, pending = Math.max(0, Number(s.pending) || 0), e = s.error || null;
+    if (!signedIn) return { signedIn, state: 'local', pending: 0, note: '' };
+    const refused = e && !isNetworkError(e) && (pending > 0 || s.uploading || [401, 403].includes(Number(e.status)));
+    if (refused) return { signedIn, state: 'error', pending, note: errorNote(e) };
+    if (pending > 0) return { signedIn, state: s.syncing ? 'syncing' : 'pending', pending, note: '' };
+    return { signedIn, state: 'ok', pending: 0, note: '' };
+  }
+  function cleanSync(s) {
+    if (!s || typeof s !== 'object') return { signedIn: false, state: 'local', pending: 0, note: '' };
+    if (typeof s.state !== 'string') return syncOf(s);
+    // Already worked out (kept from the last time a page ran).
+    return { signedIn: !!s.signedIn, state: ['ok', 'syncing', 'pending', 'error', 'local'].includes(s.state) ? s.state : 'local', pending: Math.max(0, Number(s.pending) || 0), note: clip(s.note, 48) };
+  }
   function cleanPart(part) {
     if (!part || typeof part !== 'object') return null;
-    const list = (Array.isArray(part.list) ? part.list : []).map(cleanItem).filter(Boolean).slice(0, LIST_MAX);
     const c = part.current;
-    const s = part.sync || {};
     return {
       current: c ? { id: c.id == null ? null : clip(c.id, 200), name: clip(c.name) || 'Untitled', detail: clip(c.detail, 60) } : null,
-      list,
-      sync: { signedIn: !!s.signedIn, state: ['ok', 'syncing', 'pending', 'error', 'local'].includes(s.state) ? s.state : 'local', pending: Math.max(0, Number(s.pending) || 0) },
+      list: cleanList(part.list, LIST_MAX),
+      archived: cleanList(part.archived, ARCHIVE_MAX),
+      sync: cleanSync(part.sync),
     };
+  }
+  // A part kept from a page that is not running: it is not uploading now, so "syncing" means its songs wait for
+  // the next time it opens. An error noted by a build before this one may have been a dropped connection.
+  function settle(part) {
+    const s = part?.sync; if (!s || typeof s !== 'object') return part;
+    if (s.state === 'syncing' || (s.state === 'error' && !('note' in s))) {
+      part.sync = { ...s, state: s.pending > 0 ? 'pending' : 'ok', note: '' };
+    }
+    return part;
   }
   // This page's part comes from its adapter; the other page's part is what it left the last time it ran.
   function capture() {
     const parts = readParts();
+    for (const app of ['crp', 'srp']) if (!adapters[app] && parts[app]) parts[app] = settle(parts[app]);
     for (const [app, a] of Object.entries(adapters)) {
       try { const part = cleanPart(a.part?.()); if (part) parts[app] = part; } catch (e) { console.warn('Widget feed: could not read', app, e); }
     }
@@ -91,8 +135,12 @@
     let feed; try { feed = buildFeed(); } catch (e) { console.warn('Widget feed failed', e); return; }
     const sig = token.slice(0, 8) + JSON.stringify(feed); // a new widget key (reinstalled widget) posts again
     if (sig === ls.get(SENT_KEY)) return;
-    const body = JSON.stringify({ token, feed: { ...feed, at: Date.now() } });
-    if (body.length > 46000) return;
+    let body = JSON.stringify({ token, feed: { ...feed, at: Date.now() } });
+    if (body.length > 46000) { // very long names: send fewer archived songs before giving up
+      for (const k of ['crp', 'srp']) if (feed[k]) feed[k] = { ...feed[k], archived: feed[k].archived.slice(0, 8) };
+      body = JSON.stringify({ token, feed: { ...feed, at: Date.now() } });
+      if (body.length > 46000) return;
+    }
     try {
       if (leaving && navigator.sendBeacon) {
         if (navigator.sendBeacon(ENDPOINT, new Blob([body], { type: 'application/json' }))) ls.set(SENT_KEY, sig);
@@ -210,7 +258,7 @@
   window.SRSWidgetLink = {
     embedded: false,
     register(app, adapter) { adapters[app] = adapter; changed(); maybeRunActions(); },
-    changed, publish,
+    changed, publish, syncOf,
     get linked() { return !!ls.get(TOKEN_KEY); },
     get pending() { return { ...link }; },
   };

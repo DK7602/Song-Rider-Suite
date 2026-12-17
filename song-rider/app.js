@@ -1889,10 +1889,14 @@ function cloudMediaUrl(path, projectId=""){
   return `${CLOUD_SRP_MEDIA_API}?projectId=${encodeURIComponent(pid)}&path=${encodeURIComponent(p)}`;
 }
 
-function setCloudStatus(kind, extra=""){
+// err: the error itself, for the home-screen widget (a dropped connection is not a failed save).
+// uploading: it came while sending work up rather than while checking for other devices' changes.
+function setCloudStatus(kind, extra="", err=null, uploading=false){
   cloud.status = kind || "local";
-  window.SRSWidgetLink?.changed?.();
   cloud.lastError = (kind === "error") ? (extra || cloud.lastError || "") : "";
+  cloud.lastErrorObj = (kind === "error") ? (err || cloud.lastErrorObj || { message: cloud.lastError }) : null;
+  cloud.lastErrorUploading = kind === "error" && !!uploading;
+  window.SRSWidgetLink?.changed?.();
 
   const btn = document.getElementById("cloudSyncBtn");
   if(!btn) return;
@@ -2216,6 +2220,7 @@ async function syncWithCloud(reason="", opts={}){
   setCloudStatus("syncing");
   const scope = getStorageScope();
   const outcome = { notices:[], changed:false, currentChanged:false };
+  let uploading = false;
   try{
     await withCloudSyncLock(async () => {
       flushLibrary({ quiet:true });
@@ -2226,6 +2231,7 @@ async function syncWithCloud(reason="", opts={}){
       outcome.notices.push(...pulled.notices);
       flushLibrary({ quiet:true });
       if(pulled.changed) refreshAfterLibraryChange(pulled);
+      uploading = true;
       await pushDirtyProjects(outcome, scope);
       if(opts.media || cloud.mediaQueued || pulled.changed){
         cloud.mediaQueued = false;
@@ -2244,7 +2250,7 @@ async function syncWithCloud(reason="", opts={}){
   }catch(err){
     if(err?.scopeChanged) return;
     console.error("Cloud sync failed", reason, err);
-    setCloudStatus("error", err?.message || String(err || "Unknown error"));
+    setCloudStatus("error", err?.message || String(err || "Unknown error"), err, uploading);
     throw err;
   }finally{
     cloud.syncing = false;
@@ -2412,7 +2418,7 @@ async function handleAuthSessionChange(user, reason=""){
     }catch(err){
       if(seq !== cloud.authChangeSeq) return;
       console.error("Cloud auth sync failed", err);
-      setCloudStatus("error", err?.message || String(err || "Unknown error"));
+      setCloudStatus("error", err?.message || String(err || "Unknown error"), err);
       updateAuthModalUI(err?.message || "Cloud sync failed.");
     }
   }else{
@@ -2463,7 +2469,7 @@ async function initCloudSync(){
   }catch(err){
     console.error("Cloud init failed", err);
     cloud.ready = false;
-    setCloudStatus("error", err?.message || String(err || "Unknown error"));
+    setCloudStatus("error", err?.message || String(err || "Unknown error"), err);
   }
 }
 
@@ -17331,16 +17337,16 @@ function registerWidgetLink(){
     currentName: () => state.project?.name || "Untitled",
     hasCurrent: () => !!state.project,
     part(){
-      const list = getVisibleProjects().slice().sort((a,b) => (Number(b.updatedAt)||0) - (Number(a.updatedAt)||0)).slice(0, 40)
+      const rows = (ps, n) => ps.slice().sort((a,b) => (Number(b.updatedAt)||0) - (Number(a.updatedAt)||0)).slice(0, n)
         .map(p => ({ id:String(p.id), name:p.name || "Untitled", detail:detail(p), updatedAt:Number(p.updatedAt) || 0 }));
       const signedIn = !!cloudSignedIn();
       let pending = 0;
       if(signedIn){ try{ const m = readSyncMeta(); pending = Object.keys(m.dirty || {}).length + Object.keys(m.deleted || {}).length; }catch{} }
-      const st = cloud.status;
-      const syncState = !signedIn ? "local" : st === "error" ? "error" : pending ? "pending" : st === "syncing" ? "syncing" : "ok";
+      const error = cloud.status === "error" ? cloud.lastErrorObj : null;
       const key = [document.getElementById("keyOutput")?.value, state.project?.crpKey].map(k => String(k || "").trim()).find(k => /^[A-G]/i.test(k)) || "";
       const cur = state.project ? { id:String(state.project.id), name:state.project.name || "Untitled", detail:[Number(state.project.bpm) > 0 ? `${Math.round(Number(state.project.bpm))} BPM` : "", key].filter(Boolean).join(" · ") } : null;
-      return { current:cur, list, sync:{ signedIn, state:syncState, pending } };
+      return { current:cur, list:rows(getVisibleProjects(), 40), archived:rows(getArchivedProjects(), 30),
+        sync:{ signedIn, pending, syncing:cloud.status === "syncing", error, uploading:!!error && !!cloud.lastErrorUploading } };
     },
     openProject(id){
       const p = libraryProject(id);
