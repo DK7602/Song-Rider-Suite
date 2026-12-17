@@ -3,14 +3,18 @@
 package com.songridersuite.widget;
 
 import static org.junit.Assert.*;
+import static org.robolectric.Shadows.shadowOf;
 
 import android.app.Application;
+import android.app.Notification;
+import android.app.NotificationManager;
 import android.appwidget.AppWidgetManager;
 import android.content.ComponentName;
 import android.content.Intent;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.os.Bundle;
+import android.os.Looper;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.BaseAdapter;
@@ -27,6 +31,9 @@ import org.robolectric.RobolectricTestRunner;
 import org.robolectric.RuntimeEnvironment;
 import org.robolectric.annotation.Config;
 import org.robolectric.annotation.GraphicsMode;
+import org.robolectric.android.controller.ServiceController;
+import org.robolectric.shadows.ShadowMediaPlayer;
+import org.robolectric.shadows.util.DataSource;
 
 import java.io.File;
 import java.io.FileOutputStream;
@@ -56,6 +63,7 @@ public class WidgetCheck {
         out = new File(System.getProperty("outDir", "/tmp"));
         out.mkdirs();
         Suite.prefs(c).edit().clear().putString(Feed.PREF_FEED, FEED).putString("skin", "black-label-plain").commit();
+        PlayerService.state = PlayerService.playingKey = PlayerService.playingName = "";
     }
 
     View apply(RemoteViews rv, int wDp, int hDp) {
@@ -356,6 +364,169 @@ public class WidgetCheck {
         Intent i = org.robolectric.Shadows.shadowOf(c).getNextStartedActivity();
         assertNotNull("the tap opens the suite", i);
         return i.getStringExtra(OpenActivity.EXTRA_PAGE) + " " + i.getStringExtra(OpenActivity.EXTRA_ACTION) + " " + i.getStringExtra(OpenActivity.EXTRA_PROJECT);
+    }
+
+    /** The feed with an audio copy of Midnight Ride (the song open in the suite). */
+    static String feedWithAudio() throws Exception {
+        org.json.JSONObject f = new org.json.JSONObject(FEED), crp = f.getJSONObject("crp");
+        crp.getJSONObject("current").put("audio", "v1").put("audioKey", "crp|p1");
+        crp.getJSONArray("list").getJSONObject(0).put("audio", "v1").put("audioKey", "crp|p1");
+        return f.toString();
+    }
+
+    /** Taps a widget view that should reach the player (not the suite) and returns what it asked for. */
+    Intent tapPlayer(View root, int viewId) {
+        shadowOf(c).clearStartedServices();
+        root.findViewById(viewId).performClick();
+        Intent i = shadowOf(c).getNextStartedService();
+        assertNotNull("the tap reaches the player", i);
+        assertEquals(PlayerService.class.getName(), i.getComponent().getClassName());
+        assertNull("and does not open the suite", shadowOf(c).getNextStartedActivity());
+        return i;
+    }
+
+    void waitForPlayer(String want) throws Exception {
+        for (int i = 0; i < 300 && !want.equals(PlayerService.state); i++) {
+            shadowOf(Looper.getMainLooper()).idle();
+            Thread.sleep(10);
+        }
+        assertEquals(want, PlayerService.state);
+    }
+
+    String detail(View v) {
+        return ((TextView) v.findViewById(R.id.songDetail)).getText().toString();
+    }
+
+    /** A song with an audio copy plays on the phone from the widget: Play, Pause, Play again, Stop; others open the suite. */
+    @Test
+    public void playPlaysOnThePhone() throws Exception {
+        Suite.prefs(c).edit().putString(Feed.PREF_FEED, feedWithAudio()).commit();
+        int id = shadowOf(AppWidgetManager.getInstance(c)).createWidget(SuiteWidget.class, R.layout.widget_list);
+        View v = apply(Widgets.suiteLayout(c, id, R.layout.widget_list), 340, 330);
+        assertEquals("Midnight Ride", songName(v));
+        Intent play = tapPlayer(v, R.id.btnPlay);
+        assertEquals(PlayerService.ACTION_PLAY, play.getAction());
+        assertEquals("crp|p1", play.getStringExtra(PlayerService.EXTRA_KEY));
+        assertEquals("v1", play.getStringExtra(PlayerService.EXTRA_VERSION));
+        assertEquals("Midnight Ride", play.getStringExtra(PlayerService.EXTRA_NAME));
+        assertEquals("crp", play.getStringExtra(PlayerService.EXTRA_PAGE));
+        assertEquals("p1", play.getStringExtra(PlayerService.EXTRA_PROJECT));
+
+        // The copy is on the phone already (an earlier play downloaded it).
+        java.io.File f = AudioCache.file(c, "crp|p1", "v1");
+        java.nio.file.Files.write(f.toPath(), new byte[]{0x1A, 0x45, (byte) 0xDF, (byte) 0xA3, 1, 2, 3, 4});
+        ShadowMediaPlayer.addMediaInfo(DataSource.toDataSource(f.getPath()), new ShadowMediaPlayer.MediaInfo(5000, 0));
+        ServiceController<PlayerService> sc = Robolectric.buildService(PlayerService.class, play).create().startCommand(0, 1);
+        org.robolectric.shadows.ShadowService ss = shadowOf(sc.get());
+        assertNotNull("it runs in the foreground straight away", ss.getLastForegroundNotification());
+        waitForPlayer(PlayerService.PLAYING);
+        NotificationManager nm = c.getSystemService(NotificationManager.class);
+        Notification n = shadowOf(nm).getNotification(PlayerService.NOTE_ID);
+        assertEquals("Midnight Ride", n.extras.getCharSequence(Notification.EXTRA_TITLE).toString());
+        assertEquals("Playing · Chord Rider", n.extras.getCharSequence(Notification.EXTRA_TEXT).toString());
+        assertEquals("Pause", n.actions[0].title.toString());
+        assertEquals("Stop", n.actions[1].title.toString());
+
+        // The widget shows it playing, and its Play is a Pause.
+        v = apply(Widgets.suiteLayout(c, id, R.layout.widget_list), 340, 330);
+        assertEquals("Playing · Chord Rider · 92 BPM · Am", detail(v));
+        assertEquals("Pause", v.findViewById(R.id.btnPlay).getContentDescription().toString());
+        png(v, "list-playing");
+        Intent pause = tapPlayer(v, R.id.btnPlay);
+        assertEquals(PlayerService.ACTION_PAUSE, pause.getAction());
+        sc.withIntent(pause).startCommand(0, 2);
+        assertEquals(PlayerService.PAUSED, PlayerService.state);
+        assertEquals("Play", shadowOf(nm).getNotification(PlayerService.NOTE_ID).actions[0].title.toString());
+        v = apply(Widgets.suiteLayout(c, id, R.layout.widget_list), 340, 330);
+        assertEquals("Paused · Chord Rider · 92 BPM · Am", detail(v));
+        Intent resume = tapPlayer(v, R.id.btnPlay);
+        assertEquals(PlayerService.ACTION_RESUME, resume.getAction());
+        sc.withIntent(resume).startCommand(0, 3);
+        assertEquals(PlayerService.PLAYING, PlayerService.state);
+
+        // A 1x1 Play button follows it too.
+        Suite.prefs(c).edit().putString("btn_9", "play").commit();
+        View one = apply(Widgets.button(c, 9), 80, 80);
+        assertEquals("Pause", ((TextView) one.findViewById(R.id.oneLabel)).getText().toString());
+        assertEquals(PlayerService.ACTION_PAUSE, tapPlayer(one, R.id.one).getAction());
+
+        // Stop stops it, and the service goes away.
+        v = apply(Widgets.suiteLayout(c, id, R.layout.widget_list), 340, 330);
+        Intent stop = tapPlayer(v, R.id.btnStop);
+        assertEquals(PlayerService.ACTION_STOP, stop.getAction());
+        sc.withIntent(stop).startCommand(0, 4);
+        assertEquals("", PlayerService.state);
+        assertTrue(ss.isStoppedBySelf());
+        assertTrue(ss.isForegroundStopped());
+        v = apply(Widgets.suiteLayout(c, id, R.layout.widget_list), 340, 330);
+        assertEquals("Chord Rider · 92 BPM · Am", detail(v));
+        assertEquals(PlayerService.ACTION_PLAY, tapPlayer(v, R.id.btnPlay).getAction());
+        assertEquals("the 1x1 Play plays it as well", PlayerService.ACTION_PLAY, tapPlayer(apply(Widgets.button(c, 9), 80, 80), R.id.one).getAction());
+        // With nothing playing, the widget's Stop opens the suite (it may be playing there).
+        assertEquals("crp stop null", tapOpen(v, R.id.btnStop));
+
+        // A song without an audio copy still opens the suite to play.
+        tapBroadcast(v, R.id.btnNext);
+        v = apply(Widgets.suiteLayout(c, id, R.layout.widget_list), 340, 330);
+        assertEquals("Summer Hook", songName(v));
+        assertEquals("crp play p2", tapOpen(v, R.id.btnPlay));
+    }
+
+    /** A Pause left on a widget after Android ended the app finds nothing playing: the player doesn't stay on. */
+    @Test
+    public void playerWithNothingToDoStops() {
+        ServiceController<PlayerService> sc = Robolectric.buildService(PlayerService.class,
+            new Intent(c, PlayerService.class).setAction(PlayerService.ACTION_PAUSE)).create().startCommand(0, 1);
+        assertTrue(shadowOf(sc.get()).isStoppedBySelf());
+        assertEquals("", PlayerService.state);
+    }
+
+    /** A copy that can't be downloaded: the player says so and stops (no stuck notification). */
+    @Test
+    public void playerGivesUpWithoutTheAudio() throws Exception {
+        Suite.prefs(c).edit().putString("site", "http://127.0.0.1:9").commit();
+        Intent play = new Intent(c, PlayerService.class).setAction(PlayerService.ACTION_PLAY)
+            .putExtra(PlayerService.EXTRA_KEY, "crp|nope").putExtra(PlayerService.EXTRA_VERSION, "v1").putExtra(PlayerService.EXTRA_NAME, "Nope");
+        ServiceController<PlayerService> sc = Robolectric.buildService(PlayerService.class, play).create().startCommand(0, 1);
+        for (int i = 0; i < 300 && !shadowOf(sc.get()).isStoppedBySelf(); i++) {
+            shadowOf(Looper.getMainLooper()).idle();
+            Thread.sleep(10);
+        }
+        assertTrue(shadowOf(sc.get()).isStoppedBySelf());
+        assertEquals("", PlayerService.state);
+        assertTrue(org.robolectric.shadows.ShadowToast.getTextOfLatestToast().startsWith("Couldn't get this song's audio"));
+    }
+
+    /** Audio copies download once per version with the widget's code, and older versions are cleared away. */
+    @Test
+    public void audioCopiesDownloadOnce() throws Exception {
+        com.sun.net.httpserver.HttpServer srv = com.sun.net.httpserver.HttpServer.create(new java.net.InetSocketAddress("127.0.0.1", 0), 0);
+        java.util.List<String> seen = java.util.Collections.synchronizedList(new java.util.ArrayList<>());
+        byte[] body = {0x1A, 0x45, (byte) 0xDF, (byte) 0xA3, 1, 2, 3, 4, 5, 6};
+        srv.createContext("/api/widget/audio", ex -> {
+            seen.add(ex.getRequestURI().getRawQuery() + " " + ex.getRequestHeaders().getFirst("Authorization"));
+            if (ex.getRequestURI().getQuery().contains("missing")) ex.sendResponseHeaders(404, -1);
+            else { ex.sendResponseHeaders(200, body.length); ex.getResponseBody().write(body); }
+            ex.close();
+        });
+        srv.start();
+        String site = "http://127.0.0.1:" + srv.getAddress().getPort();
+        try {
+            java.io.File a = AudioCache.get(c, site, "crp|p1", "v1");
+            assertNotNull(a);
+            assertArrayEquals(body, java.nio.file.Files.readAllBytes(a.toPath()));
+            assertEquals("key=crp%7Cp1 Bearer " + Suite.token(c), seen.get(0));
+            assertEquals(a, AudioCache.get(c, site, "crp|p1", "v1"));
+            assertEquals("played again from the phone", 1, seen.size());
+            java.io.File b = AudioCache.get(c, site, "crp|p1", "v2");
+            assertNotNull(b);
+            assertFalse("the older copy goes", a.exists());
+            assertNull(AudioCache.get(c, site, "crp|missing", "v1"));
+            assertEquals(3, seen.size());
+            assertArrayEquals(new String[]{b.getName()}, AudioCache.dir(c).list());
+        } finally {
+            srv.stop(0);
+        }
     }
 
     @Test

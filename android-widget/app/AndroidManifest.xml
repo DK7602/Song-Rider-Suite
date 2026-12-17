@@ -14,6 +14,11 @@
     <!-- Android 14+ will not schedule a job that waits for a network without it (the refresh jobs do). -->
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <!-- Play: songs with an audio copy play on the phone (PlayerService, a media-playback foreground service with a
+         "now playing" notification and lock-screen controls), keeping the phone awake while they do. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
     <queries>
         <intent>
             <action android:name="android.intent.action.VIEW" />
@@ -94,6 +99,12 @@
             android:name=".RefreshJob"
             android:exported="false"
             android:permission="android.permission.BIND_JOB_SERVICE" />
+
+        <!-- Plays songs' audio copies (the widget's Play, Pause and Stop). -->
+        <service
+            android:name=".PlayerService"
+            android:exported="false"
+            android:foregroundServiceType="mediaPlayback" />
 
         <!-- Quick Settings tiles. -->
         <service

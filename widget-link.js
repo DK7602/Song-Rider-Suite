@@ -16,7 +16,7 @@
   let framed = true; try { framed = window.top !== window; } catch {}
   if (framed || q0.get('playbackBridge') === '1' || q0.get('lyricsOverlay') === '1') { window.SRSWidgetLink = noop; return; }
 
-  const TOKEN_KEY = 'srs-widget-feed-token', PARTS_KEY = 'srs-widget-parts-v1', SENT_KEY = 'srs-widget-feed-sent-v1';
+  const TOKEN_KEY = 'srs-widget-feed-token', PARTS_KEY = 'srs-widget-parts-v1', SENT_KEY = 'srs-widget-feed-sent-v1', AUDIO_KEY = 'srs-widget-audio-v1';
   const ENDPOINT = '/api/widget/feed', LIST_MAX = 40, ARCHIVE_MAX = 30;
   const isSrp = /\/song-rider\//.test(location.pathname);
   const ls = {
@@ -56,7 +56,8 @@
   let timer = 0;
   const readParts = () => { try { const x = JSON.parse(ls.get(PARTS_KEY) || '{}'); return x && typeof x === 'object' ? x : {}; } catch { return {}; } };
   const clip = (s, n = 80) => String(s ?? '').trim().slice(0, n);
-  const cleanItem = x => x && x.id != null ? { id: clip(x.id, 200), name: clip(x.name) || 'Untitled', detail: clip(x.detail, 60), updatedAt: Number(x.updatedAt) || 0 } : null;
+  // linked: a Song Rider song's Chord Rider song (its audio copy plays for it on the widget).
+  const cleanItem = x => x && x.id != null ? { id: clip(x.id, 200), name: clip(x.name) || 'Untitled', detail: clip(x.detail, 60), updatedAt: Number(x.updatedAt) || 0, ...(x.linked ? { linked: clip(x.linked, 200) } : {}) } : null;
   const cleanList = (a, n) => (Array.isArray(a) ? a : []).map(cleanItem).filter(Boolean).slice(0, n);
   // The cloud dot answers one question: is all of this person's work in the cloud?
   //   ok: yes. pending/syncing: some songs are still only on this phone (offline, or the app was put away
@@ -96,7 +97,7 @@
     if (!part || typeof part !== 'object') return null;
     const c = part.current;
     return {
-      current: c ? { id: c.id == null ? null : clip(c.id, 200), name: clip(c.name) || 'Untitled', detail: clip(c.detail, 60) } : null,
+      current: c ? { id: c.id == null ? null : clip(c.id, 200), name: clip(c.name) || 'Untitled', detail: clip(c.detail, 60), ...(c.linked ? { linked: clip(c.linked, 200) } : {}) } : null,
       list: cleanList(part.list, LIST_MAX),
       archived: cleanList(part.archived, ARCHIVE_MAX),
       sync: cleanSync(part.sync),
@@ -125,9 +126,22 @@
     ls.set(PARTS_KEY, JSON.stringify(parts));
     return parts;
   }
+  // Songs with an audio copy (widget-audio.js) play on the widget itself: audio is the copy's version, audioKey
+  // the song it belongs to (a linked Song Rider song plays its Chord Rider song).
+  function withAudio(part, app) {
+    if (!part) return null;
+    let map = {}; try { map = JSON.parse(ls.get(AUDIO_KEY) || '{}') || {}; } catch {}
+    const mark = x => {
+      if (!x || x.id == null) return x;
+      const key = app === 'crp' ? 'crp|' + x.id : x.linked ? 'crp|' + x.linked : null, v = key && map[key]?.v;
+      const { audio, audioKey, ...rest } = x;
+      return v ? { ...rest, audio: clip(v, 64), audioKey: key } : rest;
+    };
+    return { ...part, current: mark(part.current), list: (part.list || []).map(mark), archived: (part.archived || []).map(mark) };
+  }
   function buildFeed() {
     const parts = capture();
-    return { v: 1, app: parts.lastApp || (isSrp ? 'srp' : 'crp'), skin: ls.get('srs-skin-v1') || 'black-label-plain', crp: parts.crp || null, srp: parts.srp || null };
+    return { v: 1, app: parts.lastApp || (isSrp ? 'srp' : 'crp'), skin: ls.get('srs-skin-v1') || 'black-label-plain', crp: withAudio(parts.crp, 'crp'), srp: withAudio(parts.srp, 'srp') };
   }
   function publish({ leaving = false } = {}) {
     clearTimeout(timer); timer = 0;
@@ -157,7 +171,7 @@
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') publish({ leaving: true }); else changed(); });
   window.addEventListener('pagehide', () => publish({ leaving: true }));
   window.addEventListener('srs-skin-change', changed);
-  window.addEventListener('storage', e => { if (e.key === PARTS_KEY) changed(); });
+  window.addEventListener('storage', e => { if (e.key === PARTS_KEY || e.key === AUDIO_KEY) changed(); });
 
   // ---- the widget's buttons: play, stop, record a take, open a song ------------------------------------------
   const css = `

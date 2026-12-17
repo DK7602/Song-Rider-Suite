@@ -44,14 +44,32 @@ hidden. The widget reads it with `GET /api/widget/feed` and `Authorization: Bear
 hash of the code, no login is involved, and feeds unused for 120 days are removed.
 
     {v:1, app:'crp'|'bd'|'srp', skin, at,
-     crp:{current:{id,name,detail}, list:[{id,name,detail,updatedAt}], archived:[...same, up to 30],
-          sync:{signedIn,state,pending,note}},
-     srp:{...same}}
+     crp:{current:{id,name,detail,audio?,audioKey?}, list:[{id,name,detail,updatedAt,audio?,audioKey?}],
+          archived:[...same, up to 30], sync:{signedIn,state,pending,note}},
+     srp:{...same, and linked:<Chord Rider song id> on songs linked to one}}
 
 `sync.state` is `ok`, `syncing`, `pending`, `error` or `local` (not signed in); the dot is green, amber, red or grey.
 The pages work it out in `widget-link.js` (`syncOf`): `error` only when the server turned an upload down or the
 account is signed out (`note` says why, e.g. "signed out", "server error 500"); a dropped connection leaves songs
 `pending`. A part kept from the module that isn't open is never `syncing`.
+
+## Play on the phone (audio copies)
+
+When the suite has a widget code and a saved Chord Rider song is open, `widget-audio.js` waits until the song
+has been left alone for 8 seconds (not playing or recording, page in view), renders its mix offline with Baby
+DAW's export engine (`CRPParts.renderWidgetMix`, 48 kHz, songs up to 6 minutes), encodes it to Opus at 96 kbit/s
+with WebCodecs and wraps it in WebM itself, then sends it with `PUT /api/widget/audio?key=crp|<id>&v=<version>`
+and `Authorization: Bearer <code>`. The version is a hash of what the song sounds like (instrument, chords, tempo,
+key, parts, drums), so it only sends again when that changes. The server keeps up to 80 copies per code (12 MB
+each) in R2 (`widget-audio/…`), and `GET` with the same key returns the copy (`audio/webm`, `X-Audio-Version`).
+Browsers without WebCodecs Opus simply don't make copies.
+
+The feed marks songs with a copy: `audio` (the version) and `audioKey` (`crp|<id>`; a Song Rider song linked to
+a Chord Rider song gets that song's key). On the widget, Play on a marked song starts `PlayerService` (a
+media-playback foreground service started from the tap, `PendingIntent.getForegroundService`): `AudioCache`
+downloads the version once into the app's cache (80 MB, oldest out first), `MediaPlayer` plays it, and a
+MediaSession notification shows Pause and Stop on the lock screen. The widget shows Ⅱ Pause and "Playing" while
+it plays. Play on an unmarked song opens the suite as before.
 
 Links the suite understands: `srsProject=<id>` opens that song, `srsAction=record|play|stop`, and `srsNew=1`.
 Record asks "Record in <song>" or "+ New project"; Play plays straight away when the browser allows sound without

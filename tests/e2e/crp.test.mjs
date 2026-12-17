@@ -359,6 +359,63 @@ async function main() {
     assert.deepEqual(rules, ['local', 'ok', 'ok', 'syncing', 'pending', 'ok', 'ok', 'ok', 'error:server error 500', 'error:signed out', 'error:song too large', 'error:Song changed elsewhere']);
   });
 
+  await test('widget Play: after a pause the open song gets an audio copy under the widget code, and the feed marks it so the widget plays it on the phone (no login)', async open => {
+    const page = await open(PHONE);
+    await page.context().addInitScript(() => { window.__srsWidgetAudioIdleMs = 1200; });
+    const puts = []; page.on('request', r => { if (r.url().includes('/api/widget/audio') && r.method() === 'PUT') puts.push(r.url()); });
+    await page.evaluate(() => {
+      const now = Date.now();
+      localStorage.setItem('crp-projects', JSON.stringify([
+        { id: 'p-a', name: 'Alpha Song', bpm: 120, beats: 4, rows: [['C', 'G', 'Am', 'F'].map(value => ({ type: 'chord', value }))], updatedAt: now },
+        { id: 'p-b', name: 'Bravo Song', bpm: 90, rows: [[{ type: 'chord', value: 'D' }]], updatedAt: now - 5000 },
+      ]));
+      localStorage.setItem('crp-active-project-id', 'p-a');
+    });
+    const tok = 'tokAUD_' + uniq() + 'abcdefghijklmnopqrstu';
+    await page.goto(`${BASE}/index.html?workspace=chord-rider&srsWidget=1&srsWidgetFeed=${tok}`, { waitUntil: 'networkidle' });
+    for (let i = 0; i < 120 && !puts.length; i++) await sleep(250);
+    assert.equal(puts.length, 1, 'one copy is sent');
+    assert.match(puts[0], /\/api\/widget\/audio\?key=crp%7Cp-a&v=[0-9a-f]{18}$/);
+    const fetchCopy = () => page.evaluate(async t => {
+      const r = await fetch('/api/widget/audio?key=crp%7Cp-a', { headers: { Authorization: 'Bearer ' + t } });
+      const ab = await r.arrayBuffer(), head = Array.from(new Uint8Array(ab.slice(0, 4)));
+      let dur; try { dur = (await new OfflineAudioContext(2, 48000, 48000).decodeAudioData(ab)).duration; } catch (e) { dur = String(e); }
+      return { status: r.status, v: r.headers.get('x-audio-version'), head, dur };
+    }, tok);
+    const copy = await fetchCopy();
+    assert.equal(copy.status, 200);
+    assert.deepEqual(copy.head, [0x1a, 0x45, 0xdf, 0xa3], 'a WebM file');
+    assert.ok(copy.dur > 1, 'it plays: ' + copy.dur);
+    const feedNow = () => page.evaluate(async t => (await fetch('/api/widget/feed', { headers: { Authorization: 'Bearer ' + t } })).json(), tok);
+    let feed;
+    for (let i = 0; i < 40; i++) { feed = (await feedNow()).feed; if (feed?.crp?.current?.audio) break; await sleep(250); }
+    assert.deepEqual([feed.crp.current.audioKey, feed.crp.current.audio], ['crp|p-a', copy.v], 'the widget is told the open song can play');
+    assert.equal(feed.crp.list.find(x => x.id === 'p-a').audio, copy.v);
+    assert.equal(feed.crp.list.find(x => x.id === 'p-b').audio, undefined, 'a song not opened since has no copy (Play opens the suite)');
+    // Nothing changed: nothing sent again. A changed song: a new copy, after the pause.
+    await sleep(2500);
+    assert.equal(puts.length, 1, 'no second copy of the same song');
+    await addLine(page, 'Em D');
+    await save(page, 'Alpha Song');
+    for (let i = 0; i < 120 && puts.length < 2; i++) await sleep(250);
+    assert.equal(puts.length, 2, 'the changed song is sent again');
+    const copy2 = await fetchCopy();
+    assert.notEqual(copy2.v, copy.v);
+    assert.ok(copy2.dur > copy.dur, `longer song, longer copy: ${copy.dur} -> ${copy2.dur}`);
+    // A Song Rider song linked to this Chord Rider song plays its copy; one without a link still opens the suite.
+    await page.evaluate(() => {
+      const parts = JSON.parse(localStorage.getItem('srs-widget-parts-v1') || '{}');
+      parts.srp = { current: { id: 's1', name: 'Hook', detail: '', linked: 'p-a' }, list: [{ id: 's1', name: 'Hook', detail: '', linked: 'p-a', updatedAt: 2 }, { id: 's2', name: 'Free Verse', detail: '', updatedAt: 1 }],
+        archived: [], sync: { signedIn: false, pending: 0, state: 'local' } };
+      localStorage.setItem('srs-widget-parts-v1', JSON.stringify(parts));
+      localStorage.removeItem('srs-widget-feed-sent-v1');
+      window.SRSWidgetLink.publish();
+    });
+    for (let i = 0; i < 40; i++) { feed = (await feedNow()).feed; if (feed?.srp?.list?.[0]?.audio === copy2.v) break; await sleep(250); }
+    assert.deepEqual(feed.srp.list.map(x => [x.id, x.audioKey, x.audio]), [['s1', 'crp|p-a', copy2.v], ['s2', undefined, undefined]]);
+    assert.equal(feed.srp.current.audioKey, 'crp|p-a');
+  });
+
   await test('widget link to another song while a never-saved song is open: asks first, keeps the unsaved song, then opens the picked one', async open => {
     const page = await open(PHONE);
     await page.evaluate(() => localStorage.setItem('crp-projects', JSON.stringify([{ id: 'p-a', name: 'Alpha Song', bpm: 100, rows: [[{ type: 'chord', value: 'Am' }]], updatedAt: Date.now() }])));

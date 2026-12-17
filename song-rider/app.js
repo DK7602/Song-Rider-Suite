@@ -17338,13 +17338,13 @@ function registerWidgetLink(){
     hasCurrent: () => !!state.project,
     part(){
       const rows = (ps, n) => ps.slice().sort((a,b) => (Number(b.updatedAt)||0) - (Number(a.updatedAt)||0)).slice(0, n)
-        .map(p => ({ id:String(p.id), name:p.name || "Untitled", detail:detail(p), updatedAt:Number(p.updatedAt) || 0 }));
+        .map(p => ({ id:String(p.id), name:p.name || "Untitled", detail:detail(p), updatedAt:Number(p.updatedAt) || 0, linked:p.linkedCrpProjectId ? String(p.linkedCrpProjectId) : "" }));
       const signedIn = !!cloudSignedIn();
       let pending = 0;
       if(signedIn){ try{ const m = readSyncMeta(); pending = Object.keys(m.dirty || {}).length + Object.keys(m.deleted || {}).length; }catch{} }
       const error = cloud.status === "error" ? cloud.lastErrorObj : null;
       const key = [document.getElementById("keyOutput")?.value, state.project?.crpKey].map(k => String(k || "").trim()).find(k => /^[A-G]/i.test(k)) || "";
-      const cur = state.project ? { id:String(state.project.id), name:state.project.name || "Untitled", detail:[Number(state.project.bpm) > 0 ? `${Math.round(Number(state.project.bpm))} BPM` : "", key].filter(Boolean).join(" · ") } : null;
+      const cur = state.project ? { id:String(state.project.id), name:state.project.name || "Untitled", linked:state.project.linkedCrpProjectId ? String(state.project.linkedCrpProjectId) : "", detail:[Number(state.project.bpm) > 0 ? `${Math.round(Number(state.project.bpm))} BPM` : "", key].filter(Boolean).join(" · ") } : null;
       return { current:cur, list:rows(getVisibleProjects(), 40), archived:rows(getArchivedProjects(), 30),
         sync:{ signedIn, pending, syncing:cloud.status === "syncing", error, uploading:!!error && !!cloud.lastErrorUploading } };
     },

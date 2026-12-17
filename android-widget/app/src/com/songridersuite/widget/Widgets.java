@@ -99,7 +99,9 @@ final class Widgets {
         if (song != null) {
             v.setTextViewText(R.id.songName, song.optString("name", "Untitled"));
             String detail = song.optString("detail", "");
-            v.setTextViewText(R.id.songDetail, Suite.pageName(app) + (song.optBoolean("archived") ? " · Archive" : "") + (detail.isEmpty() ? "" : " · " + detail));
+            String playing = !PlayerService.isThis(song) ? "" : PlayerService.PLAYING.equals(PlayerService.state) ? "Playing · "
+                : PlayerService.PAUSED.equals(PlayerService.state) ? "Paused · " : "Loading · ";
+            v.setTextViewText(R.id.songDetail, playing + Suite.pageName(app) + (song.optBoolean("archived") ? " · Archive" : "") + (detail.isEmpty() ? "" : " · " + detail));
         } else if (feed == null) {
             v.setTextViewText(R.id.songName, "Song Rider Suite");
             v.setTextViewText(R.id.songDetail, notLinkedWords(c));
@@ -125,12 +127,25 @@ final class Widgets {
         v.setInt(R.id.dot, "setColorFilter", s.color);
         v.setContentDescription(R.id.dotBox, "Cloud: " + s.label + ". Tap to check again.");
         v.setOnClickPendingIntent(R.id.dotBox, broadcast(c, provider, SuiteWidget.ACTION_REFRESH, widgetId, null));
+        boolean pauseNow = PlayerService.isThis(song) && PlayerService.PLAYING.equals(PlayerService.state);
+        v.setImageViewResource(R.id.btnPlayIcon, pauseNow ? R.drawable.ic_pause : R.drawable.ic_play);
+        v.setContentDescription(R.id.btnPlay, pauseNow ? "Pause" : "Play the song");
         control(v, R.id.btnPlayBg, R.id.btnPlayRing, R.id.btnPlayIcon, pal.accent, 46, pal.accent, pal.accent);
         control(v, R.id.btnStopBg, R.id.btnStopRing, R.id.btnStopIcon, pal.accent, 46, pal.accent, pal.accent);
         control(v, R.id.btnRecBg, R.id.btnRecRing, R.id.btnRecIcon, 0xFFC62828, 255, 0xFFFFD7D7, 0xFFFFFFFF);
-        v.setOnClickPendingIntent(R.id.btnPlay, open(c, app, "play", project));
-        v.setOnClickPendingIntent(R.id.btnStop, open(c, actionPage(feed, "stop"), "stop", null));
+        v.setOnClickPendingIntent(R.id.btnPlay, playTap(c, song, app, project));
+        v.setOnClickPendingIntent(R.id.btnStop, PlayerService.active() ? PlayerService.command(c, PlayerService.ACTION_STOP) : open(c, actionPage(feed, "stop"), "stop", null));
         v.setOnClickPendingIntent(R.id.btnRec, open(c, app.equals("crp") ? "bd" : app, "record", project));
+    }
+
+    /** Play: a song with an audio copy plays right here (Pause while it does); any other song opens the suite to play. */
+    static PendingIntent playTap(Context c, JSONObject song, String app, String project) {
+        if (PlayerService.isThis(song)) {
+            if (PlayerService.PLAYING.equals(PlayerService.state)) return PlayerService.command(c, PlayerService.ACTION_PAUSE);
+            if (PlayerService.PAUSED.equals(PlayerService.state)) return PlayerService.command(c, PlayerService.ACTION_RESUME);
+        }
+        if (PlayerService.playable(song)) return PlayerService.play(c, song, app);
+        return open(c, app, "play", project);
     }
 
     // ---- ‹ › picking a song --------------------------------------------------------------------------------
@@ -313,10 +328,18 @@ final class Widgets {
         v.setTextViewText(R.id.oneLabel, choice.equals("record") ? "Record" : label); // "Record a take" is cut off on a 1x1
         v.setTextColor(R.id.oneLabel, pal.text);
         boolean rec = choice.equals("record");
-        v.setImageViewResource(R.id.oneCtlIcon, rec ? R.drawable.ic_mic : choice.equals("play") ? R.drawable.ic_play : R.drawable.ic_stop);
+        // Play and Stop work like the song bar's: the song open in the suite plays right here when it has an audio copy.
+        JSONObject cur = null;
+        try { JSONObject x = Feed.current(feed); if (x != null) cur = new JSONObject(x.toString()).put("app", Feed.app(feed)); } catch (JSONException ignored) {}
+        boolean pauseNow = choice.equals("play") && PlayerService.isThis(cur) && PlayerService.PLAYING.equals(PlayerService.state);
+        v.setImageViewResource(R.id.oneCtlIcon, rec ? R.drawable.ic_mic : choice.equals("play") ? (pauseNow ? R.drawable.ic_pause : R.drawable.ic_play) : R.drawable.ic_stop);
         if (rec) control(v, R.id.oneCtlBg, R.id.oneCtlRing, R.id.oneCtlIcon, 0xFFC62828, 255, 0xFFFFD7D7, 0xFFFFFFFF);
         else control(v, R.id.oneCtlBg, R.id.oneCtlRing, R.id.oneCtlIcon, pal.accent, 255, pal.onAccent, pal.onAccent);
-        v.setOnClickPendingIntent(R.id.one, open(c, actionPage(feed, choice), choice, null));
+        if (pauseNow) v.setTextViewText(R.id.oneLabel, "Pause");
+        String project = cur == null || cur.isNull("id") ? null : cur.optString("id", null);
+        if (choice.equals("play")) v.setOnClickPendingIntent(R.id.one, playTap(c, cur, actionPage(feed, "play"), project));
+        else if (choice.equals("stop") && PlayerService.active()) v.setOnClickPendingIntent(R.id.one, PlayerService.command(c, PlayerService.ACTION_STOP));
+        else v.setOnClickPendingIntent(R.id.one, open(c, actionPage(feed, choice), choice, null));
         return v;
     }
 

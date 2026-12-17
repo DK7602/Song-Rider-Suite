@@ -53,6 +53,20 @@
 - The sounds are served by the app itself and kept on the device after first use, so they load faster
   and work offline. The old General MIDI sounds remain as an automatic backup.
 
+### Widget 1.7: Play right from the Home screen
+- **▶ Play on the widget plays the song on your phone**, without opening the suite. While it plays, ▶
+  becomes Ⅱ Pause, the song bar says "Playing", and a notification and the lock screen show Pause and
+  Stop (Bluetooth and headphone buttons work too). Unplugging headphones or a call pauses it. ■ Stop, or
+  Stop in the notification, ends it. The 1×1 Play and Stop buttons work the same way.
+- How: when you open a song in Chord Rider or Baby DAW with the widget linked, and leave it for a few
+  seconds, the suite makes an audio copy of its mix (Opus, about 100 KB for 10 seconds; songs up to 6
+  minutes) and keeps it on the server under the widget's code. It makes a new copy only when the song's
+  sound changes (chords, tempo, instrument, parts or drums), never while you play or record. The widget
+  downloads a copy the first time it plays it and keeps it on the phone (up to 80 MB).
+- A Song Rider song plays the Chord Rider song it's linked to. Songs without a copy yet (Song Rider songs
+  without a link, or songs you haven't opened since linking the widget) still open the suite to play.
+- Opening the suite to play or record stops a song the widget is playing, so two don't play at once.
+
 ### Widget 1.6: the arrows follow the Archive
 - With Archive on, the song bar's ‹ › arrows step through the archive the list shows (the lit module's),
   and the bar says "Archive" (e.g. "Chord Rider · Archive · 80 BPM"); Play, Record a take and the name use

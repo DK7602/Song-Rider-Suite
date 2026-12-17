@@ -2971,7 +2971,8 @@
   // Renders the chosen parts offline (faster than real time, unaffected by a
   // locked screen) over the song range between the start and end markers, with
   // the same note, clip and FX scheduling and gain staging as playback.
-  async function renderAudioMix(selected,withDrums,onProgress=()=>{}){
+  // wav:false returns the rendered AudioBuffer instead of a WAV; maxSec>0 returns null for a longer song.
+  async function renderAudioMix(selected,withDrums,onProgress=()=>{},{wav:makeWav=true,maxSec=0}={}){
     const OfflineCtx=window.OfflineAudioContext||window.webkitOfflineAudioContext;
     if(!OfflineCtx)throw new Error('Audio export is not supported in this browser.');
     ensureLegacyDrumEvent();
@@ -2980,6 +2981,7 @@
     const natural=Math.max(0,drumEnd,...selected.map(p=>p.type==='vocal'?vocalDurationBeats(p):partDurationBeats(p)));
     const end=effectiveSongEndBeats(natural),customEnd=Number.isFinite(Number(songEndBeat))&&Number(songEndBeat)>start+.03;
     const songSec=Math.max(.05,(end-start)*beatSec),tailSec=customEnd?.08:1.8,sampleRate=AUDIO_EXPORT_SAMPLE_RATE;
+    if(maxSec>0&&songSec>maxSec)return null;
     const ctx=new OfflineCtx(2,Math.ceil((songSec+tailSec)*sampleRate),sampleRate);
     // The same graph as playback, built on the offline context with every
     // setting in place: track/clip/drum chains → song FX → song-end fade → master.
@@ -3022,7 +3024,21 @@
     }
     onProgress('Rendering WAV…');
     const rendered=await ctx.startRendering();
+    if(!makeWav)return {buffer:rendered,frames:rendered.length,sampleRate,seconds:songSec};
     return {wav:wavFromStereo(rendered.getChannelData(0),rendered.getChannelData(1),sampleRate),frames:rendered.length,sampleRate};
+  }
+  // The home-screen widget's audio copy of the song (widget-audio.js): what Export audio mix renders with its
+  // usual choices (every part that's on, vocals with audio, the drums unless they're off). Null when there is
+  // nothing to hear, no sound engine, or the song is longer than WIDGET_MIX_MAX_SEC.
+  const WIDGET_MIX_MAX_SEC=6*60;
+  async function renderWidgetMix(){
+    syncLoadedChord();
+    const beat=window.CRPBeatMaker?.getBeat?.()||null;
+    const selected=parts.filter(p=>p.enabled!==false&&!(p.type==='vocal'&&!vocalHasPlayableAudio(p)));
+    const drums=!!beat&&beat.enabled!==false;
+    if(!selected.length&&!drums)return null;
+    if(!window.Soundfont&&!window.CRPInstruments&&selected.some(p=>p.type==='chord'||p.type==='lead'))return null;
+    return renderAudioMix(selected,drums,()=>{},{wav:false,maxSec:WIDGET_MIX_MAX_SEC});
   }
   // Track Master drum regions (or the single Beat Maker pattern), rendered the
   // way Beat Maker plays them: 16 steps per beat, each region with its pattern.
@@ -4837,7 +4853,7 @@
       msUntilNextBeat=beatMs;
     }
     return {playing:true,ready:true,bpm,beatMs,currentBeat,msUntilNextBeat};
-  },isRecording:()=>recording,isRecordingPaused:()=>recordingPaused,beginVocalRecording:beginRecording,recordTake,pauseVocalRecording:toggleRecordingPause,stopVocalRecording:endRecording,openLyricsOverlay,stopPlayback,capture,loadProject,newProject,syncActiveChord,syncCoreLive,syncMidiTimelineFromCore,syncCloudAudio,openStudioExport,openAudioExport,refreshBabySetupToggle,syncBeatMakerMaster,syncDrumMix,syncDrumMasterToBeatMaker:()=>syncDrumMasterToBeatMaker(),focusChordPart(){const c=parts.find(p=>p.type==='chord');if(!c){refreshBabySetupToggle();return;}if(activePartId!==c.id)selectPart(c.id);else{setEditorMode('chord');refreshBabySetupToggle();core.refreshSetupVisibility?.();}},getActiveChordId(){return loadedChordPartId;},getExportData(){syncLoadedChord();return clone(parts);},
+  },isRecording:()=>recording,isRecordingPaused:()=>recordingPaused,beginVocalRecording:beginRecording,recordTake,pauseVocalRecording:toggleRecordingPause,stopVocalRecording:endRecording,openLyricsOverlay,stopPlayback,capture,loadProject,newProject,syncActiveChord,syncCoreLive,syncMidiTimelineFromCore,syncCloudAudio,openStudioExport,openAudioExport,renderWidgetMix,refreshBabySetupToggle,syncBeatMakerMaster,syncDrumMix,syncDrumMasterToBeatMaker:()=>syncDrumMasterToBeatMaker(),focusChordPart(){const c=parts.find(p=>p.type==='chord');if(!c){refreshBabySetupToggle();return;}if(activePartId!==c.id)selectPart(c.id);else{setEditorMode('chord');refreshBabySetupToggle();core.refreshSetupVisibility?.();}},getActiveChordId(){return loadedChordPartId;},getExportData(){syncLoadedChord();return clone(parts);},
     // Music effects (music-fx.js): the panels, Chord Rider's tap routing, and a read-out of the live graph.
     openSongFxPanel,openDrumsFxPanel,auditionDestination,
     getSongFx(){return clone(songFxSettings);},getDrumsFx(){return clone(drumsFxSettings);},

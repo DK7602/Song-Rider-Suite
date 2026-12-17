@@ -27,6 +27,10 @@ public class OpenActivity extends Activity {
         if (page == null) page = "crp";
         String action = in.getStringExtra(EXTRA_ACTION);
         if (action != null && !action.equals("play") && !action.equals("stop") && !action.equals("record")) action = null;
+        // Playing or recording in the suite: stop a song the widget is playing on the phone, so two don't play at once.
+        if (("play".equals(action) || "record".equals(action)) && PlayerService.active()) {
+            try { startService(new Intent(this, PlayerService.class).setAction(PlayerService.ACTION_STOP)); } catch (RuntimeException ignored) {}
+        }
         open(this, Suite.url(this, page, action, in.getStringExtra(EXTRA_PROJECT), in.getBooleanExtra(EXTRA_NEW, false)));
         RefreshJob.afterOpen(this); // the song list catches up while you use the suite
         finish();

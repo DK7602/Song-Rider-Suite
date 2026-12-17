@@ -114,10 +114,22 @@ async function ensureSyncSchema(env) {
 const WIDGET_FEED_MAX = 48 * 1024;
 const WIDGET_FEED_DAYS = 120;
 const validWidgetToken = t => typeof t === 'string' && /^[A-Za-z0-9_-]{22,128}$/.test(t);
+// Audio copies of songs for the widget's Play button: the suite renders a song's mix (Opus in WebM) and puts it
+// under the same widget token; the widget plays it with Android's own player. One object per song, replaced on
+// each render; at most WIDGET_AUDIO_PER_WIDGET songs per widget (oldest go first).
+const WIDGET_AUDIO_MAX = 12 * 1024 * 1024;
+const WIDGET_AUDIO_PER_WIDGET = 80;
+const validWidgetSongKey = k => typeof k === 'string' && /^(crp|srp)\|[^\s|]{1,200}$/.test(k);
+const validWidgetAudioVersion = v => typeof v === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(v);
+const bearerToken = request => { const a = request.headers.get('Authorization') || ''; return a.startsWith('Bearer ') ? a.slice(7).trim() : ''; };
+async function sha256Hex(s) { return [...new Uint8Array(await crypto.subtle.digest('SHA-256', enc.encode(s)))].map(b => b.toString(16).padStart(2, '0')).join(''); }
 let widgetSchemaReady = false;
 async function ensureWidgetSchema(env) {
   if (widgetSchemaReady) return;
-  await env.DB.prepare('CREATE TABLE IF NOT EXISTS widget_feeds (token_hash TEXT PRIMARY KEY, data TEXT NOT NULL, updated_at INTEGER NOT NULL)').run();
+  await env.DB.batch([
+    env.DB.prepare('CREATE TABLE IF NOT EXISTS widget_feeds (token_hash TEXT PRIMARY KEY, data TEXT NOT NULL, updated_at INTEGER NOT NULL)'),
+    env.DB.prepare('CREATE TABLE IF NOT EXISTS widget_audio (token_hash TEXT NOT NULL, song_key TEXT NOT NULL, r2_key TEXT NOT NULL, version TEXT NOT NULL, bytes INTEGER NOT NULL, updated_at INTEGER NOT NULL, PRIMARY KEY (token_hash, song_key))'),
+  ]);
   widgetSchemaReady = true;
 }
 
@@ -279,6 +291,40 @@ async function api(request, env, url) {
     if (Math.random() < 0.02) stmts.push(env.DB.prepare('DELETE FROM widget_feeds WHERE updated_at<?').bind(now - WIDGET_FEED_DAYS * 86400000));
     await env.DB.batch(stmts);
     return json({ ok: true, updatedAt: now });
+  }
+  if (path === '/api/widget/audio' && (method === 'PUT' || method === 'GET')) {
+    const token = bearerToken(request), key = String(url.searchParams.get('key') || '');
+    if (!validWidgetToken(token)) return json({ ok: false, error: 'Bad widget token.' }, 400);
+    if (!validWidgetSongKey(key)) return json({ ok: false, error: 'Bad song key.' }, 400);
+    if (!env.AUDIO) return json({ ok: false, error: 'Media storage is not connected.' }, 503);
+    await ensureWidgetSchema(env);
+    const th = await sha256('widget:' + token);
+    if (method === 'GET') {
+      const row = await env.DB.prepare('SELECT r2_key, version FROM widget_audio WHERE token_hash=? AND song_key=?').bind(th, key).first();
+      const obj = row ? await env.AUDIO.get(row.r2_key) : null;
+      if (!obj) return json({ ok: false, error: 'No audio for this song yet.' }, 404);
+      return new Response(obj.body, { status: 200, headers: { 'Content-Type': 'audio/webm', 'Content-Length': String(obj.size), 'Cache-Control': 'private, no-store', 'X-Audio-Version': row.version } });
+    }
+    const v = String(url.searchParams.get('v') || '');
+    if (!validWidgetAudioVersion(v)) return json({ ok: false, error: 'Bad version.' }, 400);
+    if (tooLarge(request, WIDGET_AUDIO_MAX)) return json({ ok: false, error: 'Audio too large.' }, 413);
+    const buf = await request.arrayBuffer();
+    if (!buf.byteLength || buf.byteLength > WIDGET_AUDIO_MAX) return json({ ok: false, error: buf.byteLength ? 'Audio too large.' : 'No audio.' }, buf.byteLength ? 413 : 400);
+    const head = new Uint8Array(buf, 0, Math.min(4, buf.byteLength));
+    if (!(head[0] === 0x1a && head[1] === 0x45 && head[2] === 0xdf && head[3] === 0xa3)) return json({ ok: false, error: 'Expected WebM audio.' }, 415);
+    const r2Key = `widget-audio/${(await sha256Hex('widget:' + token)).slice(0, 32)}/${(await sha256Hex(key)).slice(0, 32)}.webm`, now = Date.now();
+    await env.AUDIO.put(r2Key, buf, { httpMetadata: { contentType: 'audio/webm' }, customMetadata: { v, uploadedAt: String(now) } });
+    await env.DB.prepare('INSERT INTO widget_audio(token_hash,song_key,r2_key,version,bytes,updated_at) VALUES(?,?,?,?,?,?) ON CONFLICT(token_hash,song_key) DO UPDATE SET r2_key=excluded.r2_key,version=excluded.version,bytes=excluded.bytes,updated_at=excluded.updated_at')
+      .bind(th, key, r2Key, v, buf.byteLength, now).run();
+    // Keep the newest songs per widget; now and then drop copies nobody refreshed for WIDGET_FEED_DAYS.
+    const extra = (await env.DB.prepare('SELECT song_key, r2_key FROM widget_audio WHERE token_hash=? ORDER BY updated_at DESC LIMIT -1 OFFSET ?').bind(th, WIDGET_AUDIO_PER_WIDGET).all()).results || [];
+    const stale = Math.random() < 0.02 ? ((await env.DB.prepare('SELECT token_hash, song_key, r2_key FROM widget_audio WHERE updated_at<? LIMIT 50').bind(now - WIDGET_FEED_DAYS * 86400000).all()).results || []) : [];
+    const gone = [...extra.map(r => ({ ...r, token_hash: th })), ...stale];
+    if (gone.length) {
+      await env.AUDIO.delete(gone.map(r => r.r2_key));
+      await env.DB.batch(gone.map(r => env.DB.prepare('DELETE FROM widget_audio WHERE token_hash=? AND song_key=?').bind(r.token_hash, r.song_key)));
+    }
+    return json({ ok: true, v, bytes: buf.byteLength });
   }
   if (path === '/api/widget/feed' && method === 'GET') {
     const auth = request.headers.get('Authorization') || '', token = auth.startsWith('Bearer ') ? auth.slice(7).trim() : '';

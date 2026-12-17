@@ -209,6 +209,36 @@ await test('widget feed: the suite posts under the widget token and the widget r
   assert.equal((await c.req('/api/widget/feed')).status, 400, 'no token');
 });
 
+await test('widget audio: the suite puts a song\'s audio copy under the widget token and the widget plays it back (no login)', async () => {
+  const token = 'tok_' + uniq() + uniq() + uniq() + uniq(), auth = { Authorization: `Bearer ${token}` };
+  const webm = new Uint8Array([0x1a, 0x45, 0xdf, 0xa3, 1, 2, 3, 4, 5, 6, 7, 8]);
+  const put = (key, v, bytes = webm, headers = auth) => fetch(`${BASE}/api/widget/audio?key=${encodeURIComponent(key)}&v=${v}`, { method: 'PUT', headers: { ...headers, 'Content-Type': 'audio/webm' }, body: bytes });
+  const get = (key, headers = auth) => fetch(`${BASE}/api/widget/audio?key=${encodeURIComponent(key)}`, { headers });
+  assert.equal((await get('crp|p1')).status, 404, 'nothing yet');
+  const r = await put('crp|p1', 'abc123');
+  assert.equal(r.status, 200, await r.text());
+  const g = await get('crp|p1');
+  assert.equal(g.status, 200);
+  assert.equal(g.headers.get('content-type'), 'audio/webm');
+  assert.equal(g.headers.get('x-audio-version'), 'abc123');
+  assert.deepEqual([...new Uint8Array(await g.arrayBuffer())], [...webm]);
+  // A new render replaces the old one.
+  const webm2 = new Uint8Array([0x1a, 0x45, 0xdf, 0xa3, 9, 9]);
+  assert.equal((await put('crp|p1', 'def456', webm2)).status, 200);
+  const g2 = await get('crp|p1');
+  assert.equal(g2.headers.get('x-audio-version'), 'def456');
+  assert.deepEqual([...new Uint8Array(await g2.arrayBuffer())], [...webm2]);
+  // Another widget sees nothing; bad tokens, keys, versions and files are refused.
+  assert.equal((await get('crp|p1', { Authorization: `Bearer ${token}x` })).status, 404);
+  assert.equal((await get('crp|p1', {})).status, 400);
+  assert.equal((await put('crp|p1', 'v1', webm, { Authorization: 'Bearer short' })).status, 400);
+  assert.equal((await put('nope|p1', 'v1')).status, 400);
+  assert.equal((await put('crp|p1', 'bad version!')).status, 400);
+  assert.equal((await put('crp|p2', 'v1', new Uint8Array([1, 2, 3, 4, 5]))).status, 415, 'not WebM');
+  assert.equal((await put('crp|p2', 'v1', new Uint8Array(0))).status, 400);
+  assert.equal((await put('crp|p2', 'v1', new Uint8Array(13 * 1024 * 1024).fill(0x1a))).status, 413);
+});
+
 await test('logout ends the session', async () => {
   const a = await newUser();
   assert.equal((await a.req('/api/auth/logout', { method: 'POST' })).status, 200);
