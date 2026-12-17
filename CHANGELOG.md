@@ -53,6 +53,14 @@
 - The sounds are served by the app itself and kept on the device after first use, so they load faster
   and work offline. The old General MIDI sounds remain as an automatic backup.
 
+### Widget 1.1: taps open your installed suite app
+- Widget taps opened the website in Chrome even with Song Rider Suite installed. Android hides apps from each
+  other unless asked for by name, and Chrome's installed web apps only answer links to their own site, so the
+  widget could only see Chrome. Widget 1.1 asks for both suite sites by name (and may see every app, for another
+  address), so it finds the installed app and opens that.
+- The widget app's settings now say where taps open: "your installed app", or the website and how to install
+  the app.
+
 ### Home-screen widget for Android
 - **Song Rider Suite Widget** (`downloads/song-rider-suite-widget.apk`, about 2 MB): a Home-screen widget with
   Chord Rider, Baby DAW and Song Rider circles over Track Master and Scale Rider bars. A tap opens the suite on

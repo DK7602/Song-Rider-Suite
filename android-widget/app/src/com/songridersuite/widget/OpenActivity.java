@@ -12,7 +12,7 @@ import android.widget.Toast;
 import java.util.List;
 
 /**
- * Opens the suite on the page a widget button names. It prefers the installed Song Rider Suite web app
+ * Opens the suite on the page a widget button names. It prefers the installed Song Rider Suite app
  * (Chrome installs it as an "org.chromium.webapk..." app), then Chrome (where the songs are stored),
  * then whatever browser the phone uses.
  */
@@ -32,8 +32,8 @@ public class OpenActivity extends Activity {
         Intent view = new Intent(Intent.ACTION_VIEW, Uri.parse(url))
             .addCategory(Intent.CATEGORY_BROWSABLE)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-        String pkg = bestApp(a.getPackageManager(), view);
-        if (pkg != null) view.setPackage(pkg);
+        ResolveInfo app = bestApp(a.getPackageManager(), url);
+        if (app != null) view.setPackage(app.activityInfo.packageName);
         try {
             a.startActivity(view);
         } catch (ActivityNotFoundException e) {
@@ -46,14 +46,31 @@ public class OpenActivity extends Activity {
         }
     }
 
-    private static String bestApp(PackageManager pm, Intent view) {
-        List<ResolveInfo> apps = pm.queryIntentActivities(view, PackageManager.MATCH_ALL);
-        String chrome = null;
+    /**
+     * The app a page opens in: the installed Song Rider Suite app first, then Chrome, then null (the phone's
+     * default browser). The installed app is the one that answers links to this site only: Chrome makes
+     * it as "org.chromium.webapk...", other browsers name theirs differently, so a link filter naming the
+     * site counts as well.
+     */
+    static ResolveInfo bestApp(PackageManager pm, String url) {
+        Intent view = new Intent(Intent.ACTION_VIEW, Uri.parse(url)).addCategory(Intent.CATEGORY_BROWSABLE);
+        List<ResolveInfo> apps = pm.queryIntentActivities(view, PackageManager.MATCH_ALL | PackageManager.GET_RESOLVED_FILTER);
+        ResolveInfo siteApp = null, chrome = null;
         for (ResolveInfo r : apps) {
             String p = r.activityInfo.packageName;
-            if (p.startsWith("org.chromium.webapk.")) return p;
-            if (p.equals("com.android.chrome")) chrome = p;
+            if (p.startsWith("org.chromium.webapk.")) return r;
+            if (siteApp == null && isSiteApp(r)) siteApp = r;
+            if (p.equals("com.android.chrome")) chrome = r;
         }
-        return chrome;
+        return siteApp != null ? siteApp : chrome;
+    }
+
+    /** True for the installed web app, false for a browser (or null). */
+    static boolean isInstalledApp(ResolveInfo r) {
+        return r != null && (r.activityInfo.packageName.startsWith("org.chromium.webapk.") || isSiteApp(r));
+    }
+
+    private static boolean isSiteApp(ResolveInfo r) {
+        return r.filter != null && r.filter.countDataAuthorities() > 0 && !r.activityInfo.packageName.equals("com.android.chrome");
     }
 }

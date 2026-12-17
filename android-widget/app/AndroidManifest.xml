@@ -4,8 +4,22 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="com.songridersuite.widget">
 
-    <!-- Find the installed Song Rider Suite web app (and Chrome) to open pages in. -->
+    <!-- Find the installed Song Rider Suite app to open pages in. Chrome installs it as its own small
+         Android app that only answers links to its own site, so Android hides it from other apps unless
+         they ask for that site by name (the two known sites below) or may see every app (any other
+         address). Without this the widget could only see Chrome, and opened the website instead. -->
+    <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" />
     <queries>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <category android:name="android.intent.category.BROWSABLE" />
+            <data android:scheme="https" android:host="song-rider-suite-claude.dking7602.workers.dev" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <category android:name="android.intent.category.BROWSABLE" />
+            <data android:scheme="https" android:host="song-rider-suite.dking7602.workers.dev" />
+        </intent>
         <intent>
             <action android:name="android.intent.action.VIEW" />
             <category android:name="android.intent.category.BROWSABLE" />

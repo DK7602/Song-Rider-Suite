@@ -30,6 +30,7 @@ import android.widget.Toast;
 public class MainActivity extends Activity {
     private FrameLayout preview;
     private TextView skinNow;
+    private TextView opensIn;
     private Spinner skinPick;
     private boolean ready;
 
@@ -107,6 +108,8 @@ public class MainActivity extends Activity {
         });
         address.setOnEditorActionListener((v, a, e) -> { saveSite(address.getText().toString()); return false; });
         address.setOnFocusChangeListener((v, has) -> { if (!has && other.isChecked() && address.getText().length() > 0) saveSite(address.getText().toString()); });
+        opensIn = text("", 15, false);
+        col.addView(opensIn);
 
         ScrollView scroll = new ScrollView(this);
         scroll.setFitsSystemWindows(true); // keep clear of the status and navigation bars (drawn edge to edge on Android 15)
@@ -126,6 +129,7 @@ public class MainActivity extends Activity {
         String skin = Suite.skin(this);
         skinNow.setText("The widget follows the skin you pick in Song Rider Suite. Now showing: " + Suite.skinName(skin) + ".");
         for (int i = 0; i < Suite.SKINS.length; i++) if (Suite.SKINS[i][0].equals(skin) && skinPick.getSelectedItemPosition() != i) skinPick.setSelection(i);
+        showOpensIn();
         preview.removeAllViews();
         preview.addView(SuiteWidget.views(this).apply(this, preview));
         SuiteWidget.updateAll(this);
@@ -134,7 +138,20 @@ public class MainActivity extends Activity {
     private void saveSite(String site) {
         Suite.setSite(this, site);
         SuiteWidget.updateAll(this);
+        showOpensIn();
         Toast.makeText(this, "Widget opens " + Suite.site(this), Toast.LENGTH_SHORT).show();
+    }
+
+    /** Says whether taps open the installed Song Rider Suite app or only the website in a browser. */
+    private void showOpensIn() {
+        android.content.pm.ResolveInfo app = OpenActivity.bestApp(getPackageManager(), Suite.pageUrl(this, "crp"));
+        if (OpenActivity.isInstalledApp(app)) {
+            opensIn.setText("Taps open your installed app: " + app.loadLabel(getPackageManager()) + ".");
+        } else {
+            String browser = app != null ? app.loadLabel(getPackageManager()).toString() : "your browser";
+            opensIn.setText("Taps open the website in " + browser + ", because Song Rider Suite isn't installed as an app for this "
+                + "address. To open the app instead: open the site in Chrome, tap \u22ee, then Install app (or Add to Home screen, then Install).");
+        }
     }
 
     private void addWidget() {
