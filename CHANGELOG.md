@@ -53,6 +53,14 @@
 - The sounds are served by the app itself and kept on the device after first use, so they load faster
   and work offline. The old General MIDI sounds remain as an automatic backup.
 
+### Faster opens from the widget
+- **One loading screen, not two**: when the widget opens the suite, Android has just shown the app's own
+  loading screen, so the suite's logo screen is skipped. Opening the suite any other way still shows it
+  once per visit.
+- **The suite no longer downloads all its code on every open**: it still checks each file with the
+  server, but an unchanged file is reused from the phone (the server answers "unchanged"), so pages open
+  about a second sooner on a phone connection.
+
 ### Widget 1.8: Song Rider songs play their newest take
 - **▶ on a Song Rider song that isn't linked to Chord Rider plays its newest audio**: the last take you
   recorded or audio file you uploaded to it (its recordings list), right on the phone. Archived Song Rider

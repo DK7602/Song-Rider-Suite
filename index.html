@@ -7,7 +7,8 @@
   <meta name="description" content="Song Rider Suite - Chord Rider, Baby DAW, and Song Rider Pro." />
   <title>Song Rider Suite</title>
 <style id="srsBootStyle">
-  /* Song Rider Suite loading art: the logo on black, once per visit, fades out when the page has loaded. */
+  /* Song Rider Suite loading art: the logo on black, once per visit, fades out when the page has loaded.
+     Not when the home-screen widget opens the app (?srsWidget=1): Android has just shown its own loading screen. */
   #srsBoot{position:fixed;inset:0;z-index:2147483000;display:grid;place-items:center;background:#000;pointer-events:none;transition:opacity .45s ease}
   #srsBoot img{width:min(64vw,52vh,360px);height:auto;filter:drop-shadow(0 0 30px rgba(255,190,60,.22));animation:srsBootIn .7s ease-out both}
   #srsBoot.is-done{opacity:0}
@@ -16,7 +17,7 @@
   @media (prefers-reduced-motion:reduce){#srsBoot img{animation:none}#srsBoot{transition:none}}
 </style>
 <script>
-  (function(){var h=document.documentElement;try{if(/[?&]playbackBridge=1/.test(location.search)||sessionStorage.getItem('srs-boot-v1'))h.classList.add('srs-booted');else sessionStorage.setItem('srs-boot-v1','1');}catch(e){h.classList.add('srs-booted');}})();
+  (function(){var h=document.documentElement,q=location.search;try{if(/[?&]playbackBridge=1/.test(q)||sessionStorage.getItem('srs-boot-v1'))h.classList.add('srs-booted');else{sessionStorage.setItem('srs-boot-v1','1');if(/[?&]srsWidget=1/.test(q))h.classList.add('srs-booted');}}catch(e){h.classList.add('srs-booted');}})();
 </script>
   <link rel="icon" href="assets/brand/favicon-32.png?v=3.4.1" sizes="32x32" type="image/png" />
   <link rel="icon" href="assets/brand/favicon-64.png?v=3.4.1" sizes="64x64" type="image/png" />

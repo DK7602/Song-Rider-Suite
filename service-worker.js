@@ -1,4 +1,4 @@
-const CACHE = 'song-rider-suite-v3.4.60';
+const CACHE = 'song-rider-suite-v3.4.61';
 // Recorded instrument audio (assets/instruments/<id>/*.mp3) never changes under the same name, so it lives in
 // its own cache that survives app updates and is served from there first. Bump this to drop the old audio.
 const INSTRUMENT_CACHE = 'srs-instruments-v2';
@@ -40,8 +40,9 @@ self.addEventListener('fetch',event=>{
   event.respondWith((async()=>{
     const cache=await caches.open(CACHE),core=isCoreText(url,event.request);
     try{
-      // Keep the Suite shell/code version-matched after CRP <-> SRP navigation.
-      const res=core?await fetch(event.request,{cache:'no-store'}):await fetch(event.request);
+      // Keep the Suite shell/code version-matched after CRP <-> SRP navigation: always ask the server, but
+      // let it answer "unchanged" (304) so the phone reuses its copy instead of downloading the whole app again.
+      const res=core?await fetch(event.request,{cache:'no-cache'}):await fetch(event.request);
       if(res?.ok)await cache.put(event.request,res.clone()).catch(()=>{});
       return res;
     }catch{

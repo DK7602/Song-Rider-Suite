@@ -452,6 +452,32 @@ async function main() {
     assert.ok(names.includes('Kept Draft') && names.includes('Alpha Song'), JSON.stringify(names));
   });
 
+  await test('widget opens skip the suite logo screen (Android has just shown its own); a normal first open still shows it once', async open => {
+    const page = await open(PHONE);
+    // A new tab is a fresh app start: its own session, so the logo screen has not been shown in it yet.
+    const fresh = async () => { const p = await page.context().newPage(); p.on('pageerror', e => page.errors.push(e.message)); return p; };
+    const logo = p => p.evaluate(() => [document.documentElement.classList.contains('srs-booted'), !!document.getElementById('srsBoot')]);
+    const widgetQuery = 'srsWidget=1&srsWidgetSkin=black-label-plain';
+    for (const path of [`/?workspace=chord-rider&${widgetQuery}`, `/song-rider/index.html?crpMode=1&${widgetQuery}`]) {
+      const p = await fresh();
+      await p.goto(BASE + path, { waitUntil: 'domcontentloaded' });
+      assert.deepEqual(await logo(p), [true, false], `no logo screen when the widget opens ${path}`);
+      // Moving between apps in the same visit shows none either.
+      await p.goto(BASE + (path.startsWith('/song') ? '/?workspace=chord-rider' : '/song-rider/index.html?crpMode=1'), { waitUntil: 'domcontentloaded' });
+      assert.deepEqual(await logo(p), [true, false], `no logo screen moving on from ${path}`);
+      await p.close();
+    }
+    for (const path of ['/?workspace=chord-rider', '/song-rider/index.html?crpMode=1']) {
+      const p = await fresh();
+      await p.goto(BASE + path, { waitUntil: 'domcontentloaded' });
+      assert.deepEqual(await logo(p), [false, true], `the logo screen shows on a normal first open of ${path}`);
+      await p.waitForFunction(() => !document.getElementById('srsBoot'), null, { timeout: 8000 });
+      await p.reload({ waitUntil: 'domcontentloaded' });
+      assert.deepEqual(await logo(p), [true, false], 'once per visit');
+      await p.close();
+    }
+  });
+
   await test('Scale Rider buttons (Chord Rider and Baby DAW Lead/Bass) are the same 24k gold as Track Master in every skin', async open => {
     const page = await open(PHONE);
     const skins = await page.evaluate(() => window.SRSSkins.skins.map(s => s.id));
