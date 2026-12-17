@@ -13,7 +13,9 @@ import android.graphics.Canvas;
 import android.os.Bundle;
 import android.view.View;
 import android.view.ViewGroup;
+import android.widget.BaseAdapter;
 import android.widget.FrameLayout;
+import android.widget.ListView;
 import android.widget.RemoteViews;
 import android.widget.TextView;
 
@@ -63,6 +65,24 @@ public class WidgetCheck {
         return v;
     }
 
+    /** On a phone the launcher fills the list from SongsService; do the same here so the rows are drawn in place. */
+    void fillList(View widget, int widgetId) {
+        ListView lv = widget.findViewById(R.id.list);
+        SongsService.Rows rows = new SongsService.Rows(c, widgetId);
+        rows.onCreate();
+        rows.onDataSetChanged();
+        lv.setAdapter(new BaseAdapter() {
+            @Override public int getCount() { return rows.getCount(); }
+            @Override public Object getItem(int i) { return null; }
+            @Override public long getItemId(int i) { return rows.getItemId(i); }
+            @Override public View getView(int i, View old, ViewGroup parent) { return rows.getViewAt(i).apply(c, parent); }
+        });
+        widget.measure(View.MeasureSpec.makeMeasureSpec(widget.getWidth(), View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(widget.getHeight(), View.MeasureSpec.EXACTLY));
+        widget.layout(0, 0, widget.getWidth(), widget.getHeight());
+        assertEquals(rows.getCount() > 0 ? View.GONE : View.VISIBLE, widget.findViewById(R.id.empty).getVisibility());
+        assertTrue("rows are drawn in the list", rows.getCount() == 0 || lv.getChildCount() > 0);
+    }
+
     void png(View v, String name) throws Exception {
         Bitmap b = Bitmap.createBitmap(v.getWidth(), v.getHeight(), Bitmap.Config.ARGB_8888);
         v.draw(new Canvas(b));
@@ -77,6 +97,7 @@ public class WidgetCheck {
             assertEquals("Midnight Ride", ((TextView) song.findViewById(R.id.songName)).getText().toString());
             png(song, "song-" + skin);
             View list = apply(Widgets.suiteLayout(c, 7, R.layout.widget_list), 340, 330);
+            fillList(list, 7);
             assertNotNull(list.findViewById(R.id.list));
             png(list, "list-" + skin);
             png(apply(Widgets.suiteLayout(c, 7, R.layout.widget), 340, 150), "compact-" + skin);
