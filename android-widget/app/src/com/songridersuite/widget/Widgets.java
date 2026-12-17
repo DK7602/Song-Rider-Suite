@@ -99,7 +99,7 @@ final class Widgets {
         if (song != null) {
             v.setTextViewText(R.id.songName, song.optString("name", "Untitled"));
             String detail = song.optString("detail", "");
-            v.setTextViewText(R.id.songDetail, Suite.pageName(app) + (detail.isEmpty() ? "" : " · " + detail));
+            v.setTextViewText(R.id.songDetail, Suite.pageName(app) + (song.optBoolean("archived") ? " · Archive" : "") + (detail.isEmpty() ? "" : " · " + detail));
         } else if (feed == null) {
             v.setTextViewText(R.id.songName, "Song Rider Suite");
             v.setTextViewText(R.id.songDetail, notLinkedWords(c));
@@ -112,8 +112,9 @@ final class Widgets {
         String project = song == null || song.isNull("id") ? null : song.optString("id", null);
         if (project != null && project.isEmpty()) project = null;
         v.setOnClickPendingIntent(R.id.songInfo, open(c, app, null, project));
-        // ‹ › step through every song; Play, Record and the name then use the song shown.
-        int arrows = Feed.allSongs(feed).size() > 1 ? View.VISIBLE : View.GONE;
+        // ‹ › step through every song (or, with Archive on, that archive); Play, Record and the name use the song shown.
+        int count = arrowSongs(c, widgetId, feed).size();
+        int arrows = count > 1 || (count == 1 && archiveOn(c, widgetId)) ? View.VISIBLE : View.GONE;
         v.setViewVisibility(R.id.btnPrev, arrows);
         v.setViewVisibility(R.id.btnNext, arrows);
         v.setInt(R.id.btnPrev, "setColorFilter", pal.text);
@@ -145,12 +146,23 @@ final class Widgets {
         return Feed.partOf(Feed.app(feed)) + "|" + (cur == null || cur.isNull("id") ? "" : cur.optString("id", ""));
     }
 
+    /** The songs ‹ › step through: every active song (Chord Rider and Song Rider), or, with Archive on, the
+     *  archive of the module that's lit (the list the tall widget shows). */
+    static List<JSONObject> arrowSongs(Context c, int widgetId, JSONObject feed) {
+        return archiveOn(c, widgetId) ? Feed.archivedSongs(feed, tab(c, widgetId)) : Feed.allSongs(feed);
+    }
+
+    /** Forgets the song picked with ‹ › (the bar shows the song open in the suite again). */
+    static void clearPick(Context c, int widgetId) {
+        Suite.prefs(c).edit().remove("pick_" + widgetId).remove("pickBase_" + widgetId).apply();
+    }
+
     /** The song the song bar shows: one picked with ‹ › until the suite opens another song, else the song open. */
     static JSONObject shown(Context c, int widgetId, JSONObject feed) {
         SharedPreferences p = Suite.prefs(c);
         String pick = p.getString("pick_" + widgetId, null);
         if (pick != null && currentKey(feed).equals(p.getString("pickBase_" + widgetId, ""))) {
-            for (JSONObject s : Feed.allSongs(feed)) if (pick.equals(key(s))) return s;
+            for (JSONObject s : arrowSongs(c, widgetId, feed)) if (pick.equals(key(s))) return s;
         }
         JSONObject cur = Feed.current(feed);
         if (cur == null) return null;
@@ -164,7 +176,7 @@ final class Widgets {
     /** ‹ (next = false) or › : the previous or next song, newest first, wrapping round. */
     static void step(Context c, int widgetId, boolean next) {
         JSONObject feed = Feed.get(c);
-        List<JSONObject> songs = Feed.allSongs(feed);
+        List<JSONObject> songs = arrowSongs(c, widgetId, feed);
         if (songs.isEmpty()) return;
         JSONObject now = shown(c, widgetId, feed);
         String nowKey = now == null ? "" : key(now);

@@ -53,11 +53,17 @@
 - The sounds are served by the app itself and kept on the device after first use, so they load faster
   and work offline. The old General MIDI sounds remain as an automatic backup.
 
+### Widget 1.6: the arrows follow the Archive
+- With Archive on, the song bar's ‹ › arrows step through the archive the list shows (the lit module's),
+  and the bar says "Archive" (e.g. "Chord Rider · Archive · 80 BPM"); Play, Record a take and the name use
+  the archived song shown. Turning Archive off, or switching module while it's on, puts the bar back on the
+  song open in the suite. In 1.5 the arrows kept stepping through the regular songs.
+
 ### Widget 1.5: Archive tab, and a cloud dot you can trust
 - **Archive** on the tall widget, next to Chord Rider and Song Rider: it switches the list to the archive of
   the module that's lit (Chord Rider's archive or Song Rider's), newest first. Switch modules while it's on to
   see the other archive; tap it again to go back. Tap an archived song to open it. The ‹ › arrows stay on active
-  songs. The tabs share the row evenly and shrink their text to fit narrow widgets; the cloud words moved under them.
+  songs (1.6: they follow the Archive). The tabs share the row evenly and shrink their text to fit narrow widgets; the cloud words moved under them.
 - **"Cloud save failed" no longer shows for a dropped connection.** The widget showed red when any cloud
   request failed, including a check for other devices' changes cut off when the phone put the app away, and
   a stale "Saving to cloud" or red state left by the module you weren't using kept showing until you opened

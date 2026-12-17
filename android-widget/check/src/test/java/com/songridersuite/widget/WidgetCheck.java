@@ -258,6 +258,58 @@ public class WidgetCheck {
         png(v, "list-archive-narrow");
     }
 
+    /** With Archive on, ‹ › step through the archive shown (the lit module's); off again, through the songs. */
+    @Test
+    public void arrowsFollowTheArchive() {
+        int id = org.robolectric.Shadows.shadowOf(AppWidgetManager.getInstance(c)).createWidget(SuiteWidget.class, R.layout.widget_list);
+        Suite.prefs(c).edit().putString("tab_" + id, "crp").commit();
+        View v = apply(Widgets.suiteLayout(c, id, R.layout.widget_list), 340, 330);
+        tapBroadcast(v, R.id.btnNext); // a pick from the songs, dropped when Archive goes on
+        tapBroadcast(v, R.id.tabArc);
+        v = apply(Widgets.suiteLayout(c, id, R.layout.widget_list), 340, 330);
+        assertTrue(Widgets.archiveOn(c, id));
+        assertEquals("Midnight Ride", songName(v));
+        assertEquals("one archived song still gets arrows", View.VISIBLE, v.findViewById(R.id.btnNext).getVisibility());
+        tapBroadcast(v, R.id.btnNext);
+        v = apply(Widgets.suiteLayout(c, id, R.layout.widget_list), 340, 330);
+        assertEquals("Old Demo", songName(v));
+        assertEquals("Chord Rider · Archive · 80 BPM", ((TextView) v.findViewById(R.id.songDetail)).getText().toString());
+        tapBroadcast(v, R.id.btnNext);
+        v = apply(Widgets.suiteLayout(c, id, R.layout.widget_list), 340, 330);
+        assertEquals("Old Demo", songName(v));
+        assertEquals("crp play a1", tapOpen(v, R.id.btnPlay));
+        assertEquals("bd record a1", tapOpen(v, R.id.btnRec));
+        assertEquals("crp null a1", tapOpen(v, R.id.songInfo));
+        // Song Rider lit: its archive.
+        tapBroadcast(v, R.id.tabSrp);
+        v = apply(Widgets.suiteLayout(c, id, R.layout.widget_list), 340, 330);
+        assertEquals("Midnight Ride", songName(v));
+        String[] seen = new String[4];
+        for (int i = 0; i < 3; i++) {
+            tapBroadcast(v, R.id.btnNext);
+            v = apply(Widgets.suiteLayout(c, id, R.layout.widget_list), 340, 330);
+            seen[i] = songName(v);
+        }
+        tapBroadcast(v, R.id.btnPrev);
+        seen[3] = songName(apply(Widgets.suiteLayout(c, id, R.layout.widget_list), 340, 330));
+        assertArrayEquals(new String[]{"Retired Hook", "Older Verse", "Retired Hook", "Older Verse"}, seen);
+        assertEquals("srp play a3", tapOpen(apply(Widgets.suiteLayout(c, id, R.layout.widget_list), 340, 330), R.id.btnPlay));
+        // The medium size has no tabs but follows the same switch, and says so.
+        View song = apply(Widgets.suiteLayout(c, id, R.layout.widget_song), 340, 190);
+        assertEquals("Song Rider · Archive · 70 BPM", ((TextView) song.findViewById(R.id.songDetail)).getText().toString());
+        // Archive off: back to the songs.
+        tapBroadcast(v, R.id.tabArc);
+        v = apply(Widgets.suiteLayout(c, id, R.layout.widget_list), 340, 330);
+        assertFalse(Widgets.archiveOn(c, id));
+        assertEquals("Midnight Ride", songName(v));
+        tapBroadcast(v, R.id.btnNext);
+        assertEquals("Summer Hook", songName(apply(Widgets.suiteLayout(c, id, R.layout.widget_list), 340, 330)));
+    }
+
+    String songName(View v) {
+        return ((TextView) v.findViewById(R.id.songName)).getText().toString();
+    }
+
     /** Red means the server turned an upload down, and says which module and why. */
     @Test
     public void cloudDotWords() {

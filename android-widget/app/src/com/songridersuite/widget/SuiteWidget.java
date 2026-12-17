@@ -44,9 +44,17 @@ public class SuiteWidget extends AppWidgetProvider {
         }
         if (ACTION_TAB.equals(action) && id != AppWidgetManager.INVALID_APPWIDGET_ID) {
             // Chord Rider / Song Rider pick the module; Archive switches that module's archive on or off.
+            // The ‹ › arrows follow the list: a song picked from the old list is dropped when the list they step
+            // through changes (Archive on or off, or the other module's archive).
             String value = intent.getStringExtra("value");
-            if ("arc".equals(value)) Suite.prefs(context).edit().putBoolean("arc_" + id, !Widgets.archiveOn(context, id)).apply();
-            else Suite.prefs(context).edit().putString("tab_" + id, Widgets.cleanTab(value)).apply();
+            if ("arc".equals(value)) {
+                Suite.prefs(context).edit().putBoolean("arc_" + id, !Widgets.archiveOn(context, id)).apply();
+                Widgets.clearPick(context, id);
+            } else {
+                String tab = Widgets.cleanTab(value);
+                if (Widgets.archiveOn(context, id) && !tab.equals(Widgets.tab(context, id))) Widgets.clearPick(context, id);
+                Suite.prefs(context).edit().putString("tab_" + id, tab).apply();
+            }
             AppWidgetManager m = AppWidgetManager.getInstance(context);
             m.updateAppWidget(id, Widgets.suite(context, id, m.getAppWidgetOptions(id)));
             m.notifyAppWidgetViewDataChanged(id, R.id.list);

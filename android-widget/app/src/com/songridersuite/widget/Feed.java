@@ -109,6 +109,25 @@ final class Feed {
         return a == null ? new JSONArray() : a;
     }
 
+    /** The archived songs of one module (tab crp or srp) as song-bar songs: each copy gets "app" (the page that
+     *  opens it: crp, or bd when Baby DAW was last in view, or srp) and "archived": true. Newest first. */
+    static List<JSONObject> archivedSongs(JSONObject f, String tab) {
+        List<JSONObject> out = new ArrayList<>();
+        if (f == null) return out;
+        String page = tab.equals("srp") ? "srp" : app(f).equals("bd") ? "bd" : "crp";
+        JSONArray a = archived(f, tab);
+        for (int i = 0; i < a.length(); i++) {
+            JSONObject o = a.optJSONObject(i);
+            if (o == null || o.optString("id", "").isEmpty()) continue;
+            try {
+                out.add(new JSONObject(o.toString()).put("app", page).put("archived", true));
+            } catch (JSONException ignored) {
+            }
+        }
+        Collections.sort(out, (x, y) -> Long.compare(y.optLong("updatedAt", 0), x.optLong("updatedAt", 0)));
+        return out;
+    }
+
     /** Every song on the widget, Chord Rider and Song Rider together, newest first. Each copy gets "app": the page
      *  that opens it (crp, or bd when Baby DAW was last in view, or srp). */
     static List<JSONObject> allSongs(JSONObject f) {
