@@ -43,8 +43,10 @@ public class SuiteWidget extends AppWidgetProvider {
             return;
         }
         if (ACTION_TAB.equals(action) && id != AppWidgetManager.INVALID_APPWIDGET_ID) {
-            String tab = Widgets.cleanTab(intent.getStringExtra("value"));
-            Suite.prefs(context).edit().putString("tab_" + id, tab).apply();
+            // Chord Rider / Song Rider pick the module; Archive switches that module's archive on or off.
+            String value = intent.getStringExtra("value");
+            if ("arc".equals(value)) Suite.prefs(context).edit().putBoolean("arc_" + id, !Widgets.archiveOn(context, id)).apply();
+            else Suite.prefs(context).edit().putString("tab_" + id, Widgets.cleanTab(value)).apply();
             AppWidgetManager m = AppWidgetManager.getInstance(context);
             m.updateAppWidget(id, Widgets.suite(context, id, m.getAppWidgetOptions(id)));
             m.notifyAppWidgetViewDataChanged(id, R.id.list);
@@ -55,7 +57,7 @@ public class SuiteWidget extends AppWidgetProvider {
 
     @Override
     public void onDeleted(Context context, int[] ids) {
-        for (int id : ids) Suite.prefs(context).edit().remove("tab_" + id).remove("pick_" + id).remove("pickBase_" + id).apply();
+        for (int id : ids) Suite.prefs(context).edit().remove("tab_" + id).remove("arc_" + id).remove("pick_" + id).remove("pickBase_" + id).apply();
     }
 
     @Override

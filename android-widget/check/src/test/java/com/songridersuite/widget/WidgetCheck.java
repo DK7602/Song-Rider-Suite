@@ -44,7 +44,8 @@ public class WidgetCheck {
         + "\"archived\":[{\"id\":\"a1\",\"name\":\"Old Demo\",\"detail\":\"80 BPM\",\"updatedAt\":" + (System.currentTimeMillis() - 1000000000L) + "}],"
         + "\"sync\":{\"signedIn\":true,\"state\":\"ok\",\"pending\":0}},"
         + "\"srp\":{\"current\":{\"id\":\"s1\",\"name\":\"Verse Ideas\",\"detail\":\"95 BPM\"},\"list\":[{\"id\":\"s1\",\"name\":\"Verse Ideas\",\"detail\":\"95 BPM\",\"updatedAt\":1}],"
-        + "\"archived\":[{\"id\":\"a2\",\"name\":\"Retired Hook\",\"detail\":\"\",\"updatedAt\":" + (System.currentTimeMillis() - 50000000L) + "}],"
+        + "\"archived\":[{\"id\":\"a2\",\"name\":\"Retired Hook\",\"detail\":\"\",\"updatedAt\":" + (System.currentTimeMillis() - 50000000L) + "},"
+        + "{\"id\":\"a3\",\"name\":\"Older Verse\",\"detail\":\"70 BPM\",\"updatedAt\":" + (System.currentTimeMillis() - 90000000L) + "}],"
         + "\"sync\":{\"signedIn\":true,\"state\":\"pending\",\"pending\":1}}}";
     Application c;
     File out;
@@ -182,7 +183,13 @@ public class WidgetCheck {
     public void tabsSwitchTheList() {
         AppWidgetManager m = AppWidgetManager.getInstance(c);
         int id = org.robolectric.Shadows.shadowOf(m).createWidget(SuiteWidget.class, R.layout.widget_list);
-        for (String want : new String[]{"srp", "crp", "arc", "srp", "arc", "crp"}) {
+        // Chord Rider / Song Rider pick the module; Archive switches to that module's archive and back.
+        String[] taps = {"srp", "crp", "arc", "srp", "arc", "crp"};
+        String[] tabAfter = {"srp", "crp", "crp", "srp", "srp", "crp"};
+        boolean[] archiveAfter = {false, false, true, true, false, false};
+        int[] rowsAfter = {1, 4, 1, 2, 1, 4};
+        for (int k = 0; k < taps.length; k++) {
+            String want = taps[k];
             View v = apply(Widgets.suiteLayout(c, id, R.layout.widget_list), 340, 330);
             org.robolectric.Shadows.shadowOf(c).clearBroadcastIntents();
             v.findViewById(want.equals("crp") ? R.id.tabCrp : want.equals("srp") ? R.id.tabSrp : R.id.tabArc).performClick();
@@ -190,48 +197,58 @@ public class WidgetCheck {
             assertEquals("one broadcast per tap", 1, sent.size());
             assertEquals(want, sent.get(0).getStringExtra("value"));
             new SuiteWidget().onReceive(c, sent.get(0));
-            assertEquals(want, Widgets.tab(c, id));
+            assertEquals(tabAfter[k], Widgets.tab(c, id));
+            assertEquals(archiveAfter[k], Widgets.archiveOn(c, id));
             SongsService.Rows rows = new SongsService.Rows(c, id);
             rows.onDataSetChanged();
-            assertEquals(want.equals("crp") ? 4 : want.equals("arc") ? 2 : 1, rows.getCount());
+            assertEquals("after tapping " + want, rowsAfter[k], rows.getCount());
         }
     }
 
-    /** The Archive tab lists archived songs from both modules, newest first, and each opens in its own module. */
+    /** Archive shows the archive of the module that is lit (Chord Rider or Song Rider); rows open in that module. */
     @Test
-    public void archiveTabListsBothModules() throws Exception {
+    public void archiveFollowsTheModuleTab() throws Exception {
         int id = org.robolectric.Shadows.shadowOf(AppWidgetManager.getInstance(c)).createWidget(SuiteWidget.class, R.layout.widget_list);
-        Suite.prefs(c).edit().putString("tab_" + id, "arc").commit();
-        SongsService.Rows rows = new SongsService.Rows(c, id);
-        rows.onCreate();
-        rows.onDataSetChanged();
-        assertEquals(2, rows.getCount());
-        assertTrue("ids differ across modules", rows.getItemId(0) != rows.getItemId(1));
+        Suite.prefs(c).edit().putString("tab_" + id, "crp").putBoolean("arc_" + id, true).commit();
+        Suite.Palette pal = new Suite.Palette(c, Suite.skin(c));
+        String[][][] want = {
+            {{"Old Demo", "80 BPM", "crp", "a1"}},
+            {{"Retired Hook", "", "srp", "a2"}, {"Older Verse", "70 BPM", "srp", "a3"}},
+        };
+        for (int m = 0; m < 2; m++) {
+            if (m == 1) Suite.prefs(c).edit().putString("tab_" + id, "srp").commit();
+            View v = apply(Widgets.suiteLayout(c, id, R.layout.widget_list), 340, 330);
+            fillList(v, id);
+            // The module tab and Archive are both lit; the other module is not.
+            int lit = m == 0 ? R.id.tabCrpText : R.id.tabSrpText, unlit = m == 0 ? R.id.tabSrpText : R.id.tabCrpText;
+            assertEquals(pal.onAccent, ((TextView) v.findViewById(lit)).getCurrentTextColor());
+            assertEquals(pal.onAccent, ((TextView) v.findViewById(R.id.tabArcText)).getCurrentTextColor());
+            assertEquals(pal.text, ((TextView) v.findViewById(unlit)).getCurrentTextColor());
+            ListView lv = v.findViewById(R.id.list);
+            SongsService.Rows rows = new SongsService.Rows(c, id);
+            rows.onDataSetChanged();
+            assertEquals(want[m].length, rows.getCount());
+            assertEquals(want[m].length, lv.getChildCount());
+            for (int i = 0; i < want[m].length; i++) {
+                View row = lv.getChildAt(i);
+                assertEquals(want[m][i][0], ((TextView) row.findViewById(R.id.itemName)).getText().toString());
+                assertEquals(want[m][i][1], ((TextView) row.findViewById(R.id.itemDetail)).getText().toString());
+                Intent tap = rows.tapOf(i);
+                assertEquals(want[m][i][2], tap.getStringExtra(OpenActivity.EXTRA_PAGE));
+                assertEquals(want[m][i][3], tap.getStringExtra(OpenActivity.EXTRA_PROJECT));
+            }
+            TextView arcTab = v.findViewById(R.id.tabArcText), crpTab = v.findViewById(R.id.tabCrpText);
+            assertTrue("tab labels fit", arcTab.getLayout() != null && arcTab.getLayout().getEllipsisCount(0) == 0 && crpTab.getLayout().getEllipsisCount(0) == 0);
+            assertTrue("the cloud line has room", ((TextView) v.findViewById(R.id.syncText)).getWidth() > 200 * c.getResources().getDisplayMetrics().density);
+            png(v, m == 0 ? "list-archive-crp" : "list-archive-srp");
+        }
         // The arrows still step through active songs only.
         for (org.json.JSONObject o : Feed.allSongs(Feed.get(c))) assertFalse(o.optString("id").startsWith("a"));
+        // Nothing archived yet in that module.
+        Suite.prefs(c).edit().putString(Feed.PREF_FEED, FEED.replace("\"archived\":", "\"x\":")).commit();
         View v = apply(Widgets.suiteLayout(c, id, R.layout.widget_list), 340, 330);
         fillList(v, id);
-        // Rows in the list (as on a phone): words, and the song each one opens.
-        ListView lv = v.findViewById(R.id.list);
-        String[][] want = {{"Retired Hook", "Song Rider", "srp", "a2"}, {"Old Demo", "Chord Rider · 80 BPM", "crp", "a1"}};
-        assertEquals(2, lv.getChildCount());
-        for (int i = 0; i < 2; i++) {
-            View row = lv.getChildAt(i);
-            assertEquals(want[i][0], ((TextView) row.findViewById(R.id.itemName)).getText().toString());
-            assertEquals(want[i][1], ((TextView) row.findViewById(R.id.itemDetail)).getText().toString());
-            Intent tap = rows.tapOf(i);
-            assertEquals(want[i][2], tap.getStringExtra(OpenActivity.EXTRA_PAGE));
-            assertEquals(want[i][3], tap.getStringExtra(OpenActivity.EXTRA_PROJECT));
-        }
-        TextView arcTab = v.findViewById(R.id.tabArcText), crpTab = v.findViewById(R.id.tabCrpText);
-        assertTrue("tab labels fit", arcTab.getLayout() != null && arcTab.getLayout().getEllipsisCount(0) == 0 && crpTab.getLayout().getEllipsisCount(0) == 0);
-        assertTrue("the cloud line has room", ((TextView) v.findViewById(R.id.syncText)).getWidth() > 200 * c.getResources().getDisplayMetrics().density);
-        png(v, "list-archive");
-        // Nothing archived yet.
-        Suite.prefs(c).edit().putString(Feed.PREF_FEED, FEED.replace("\"archived\":", "\"x\":")).commit();
-        v = apply(Widgets.suiteLayout(c, id, R.layout.widget_list), 340, 330);
-        fillList(v, id);
-        assertTrue(((TextView) v.findViewById(R.id.empty)).getText().toString().startsWith("No archived songs"));
+        assertTrue(((TextView) v.findViewById(R.id.empty)).getText().toString().startsWith("No archived Song Rider songs"));
         // A narrow widget still shows all three tabs in full.
         v = apply(Widgets.suiteLayout(c, id, R.layout.widget_list), 250, 330);
         for (int t : new int[]{R.id.tabCrpText, R.id.tabSrpText, R.id.tabArcText}) {

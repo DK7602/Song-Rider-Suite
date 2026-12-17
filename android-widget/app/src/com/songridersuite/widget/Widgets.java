@@ -210,10 +210,12 @@ final class Widgets {
         if (layout == R.layout.widget_song) return v;
 
         String tab = tab(c, widgetId);
+        boolean archive = archiveOn(c, widgetId);
+        // The module tab stays lit; Archive lights up on top of it to show that module's archive.
         int[][] tabs = {{R.id.tabCrp, R.id.tabCrpBg, R.id.tabCrpText}, {R.id.tabSrp, R.id.tabSrpBg, R.id.tabSrpText}, {R.id.tabArc, R.id.tabArcBg, R.id.tabArcText}};
         String[] names = {"crp", "srp", "arc"};
         for (int i = 0; i < tabs.length; i++) {
-            boolean on = names[i].equals(tab);
+            boolean on = names[i].equals("arc") ? archive : names[i].equals(tab);
             panel(v, tabs[i][1], on ? pal.accent : pal.panel, on ? 255 : 200);
             v.setTextColor(tabs[i][2], on ? pal.onAccent : pal.text);
             v.setOnClickPendingIntent(tabs[i][0], broadcast(c, SuiteWidget.class, SuiteWidget.ACTION_TAB, widgetId, names[i]));
@@ -230,11 +232,13 @@ final class Widgets {
             .setData(Uri.parse("songridersuite://songs/" + widgetId));
         v.setRemoteAdapter(R.id.list, svc);
         v.setEmptyView(R.id.list, R.id.empty);
+        String module = tab.equals("srp") ? "Song Rider" : "Chord Rider";
+        v.setContentDescription(R.id.tabArc, archive ? "Archive on, showing archived " + module + " songs. Tap to show " + module + " songs." : "Show archived " + module + " songs");
         v.setTextViewText(R.id.empty, feed == null ? notLinkedWords(c) + "."
-            : tab.equals("arc") ? "No archived songs. Songs you move to the Archive in Chord Rider or Song Rider show here."
-            : tab.equals("srp") ? "No Song Rider songs yet." : "No Chord Rider songs yet.");
+            : archive ? "No archived " + module + " songs. Songs you move to the Archive in " + module + " show here."
+            : "No " + module + " songs yet.");
         v.setTextColor(R.id.empty, pal.muted);
-        v.setOnClickPendingIntent(R.id.empty, open(c, tab.equals("arc") ? Feed.app(feed) : tab, null, null));
+        v.setOnClickPendingIntent(R.id.empty, open(c, tab, null, null));
         int flags = PendingIntent.FLAG_UPDATE_CURRENT | (Build.VERSION.SDK_INT >= 31 ? PendingIntent.FLAG_MUTABLE : 0);
         Intent template = new Intent(c, OpenActivity.class).setData(Uri.parse("songridersuite://song/" + widgetId))
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
@@ -242,7 +246,7 @@ final class Widgets {
         return v;
     }
 
-    /** The list tab: crp, srp or arc (the Archive). */
+    /** The list's module tab: crp or srp. */
     static String tab(Context c, int widgetId) {
         String t = Suite.prefs(c).getString("tab_" + widgetId, null);
         if (t == null) t = Feed.app(Feed.get(c)).equals("srp") ? "srp" : "crp";
@@ -250,7 +254,12 @@ final class Widgets {
     }
 
     static String cleanTab(String t) {
-        return "srp".equals(t) || "arc".equals(t) ? t : "crp";
+        return "srp".equals(t) ? "srp" : "crp";
+    }
+
+    /** The Archive switch: the list shows the module's archived songs instead of its songs. */
+    static boolean archiveOn(Context c, int widgetId) {
+        return Suite.prefs(c).getBoolean("arc_" + widgetId, false);
     }
 
     // ---- the mini widget and the one-button widget -----------------------------------------------------------

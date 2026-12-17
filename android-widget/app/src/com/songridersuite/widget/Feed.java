@@ -102,28 +102,11 @@ final class Feed {
         return a == null ? new JSONArray() : a;
     }
 
-    /** The Archive tab: archived songs from Chord Rider and Song Rider together, newest first. Each copy gets
-     *  "app" (the page that opens it: crp or srp). */
-    static List<JSONObject> archived(JSONObject f) {
-        List<JSONObject> out = new ArrayList<>();
-        if (f == null) return out;
-        for (String part : new String[]{"crp", "srp"}) {
-            JSONObject p = f.optJSONObject(part);
-            JSONArray a = p == null ? null : p.optJSONArray("archived");
-            if (a == null) continue;
-            for (int i = 0; i < a.length(); i++) {
-                JSONObject o = a.optJSONObject(i);
-                if (o == null || o.optString("id", "").isEmpty()) continue;
-                try {
-                    JSONObject s = new JSONObject(o.toString());
-                    s.put("app", part);
-                    out.add(s);
-                } catch (JSONException ignored) {
-                }
-            }
-        }
-        Collections.sort(out, (x, y) -> Long.compare(y.optLong("updatedAt", 0), x.optLong("updatedAt", 0)));
-        return out;
+    /** The archived songs of Chord Rider (tab crp) or Song Rider (tab srp), newest first. */
+    static JSONArray archived(JSONObject f, String tab) {
+        JSONObject part = part(f, tab);
+        JSONArray a = part == null ? null : part.optJSONArray("archived");
+        return a == null ? new JSONArray() : a;
     }
 
     /** Every song on the widget, Chord Rider and Song Rider together, newest first. Each copy gets "app": the page

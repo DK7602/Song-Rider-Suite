@@ -2,7 +2,7 @@
 
 A small Android app for the Home screen: Chord Rider, Baby DAW and Song Rider circles over gold Track Master and
 Scale Rider bars, a song bar (the song in view, a cloud-save dot, Play, Stop, Record a take) and, when tall enough,
-a scrollable song list with Chord Rider, Song Rider and Archive tabs. Also a 2x1 mini widget, a 1x1 button widget, three Quick Settings tiles and a settings
+a scrollable song list with Chord Rider and Song Rider tabs and an Archive switch (that module's archived songs). Also a 2x1 mini widget, a 1x1 button widget, three Quick Settings tiles and a settings
 screen. A tap opens the suite in the installed Song Rider Suite web app if there is one (Chrome's
 `org.chromium.webapk.*`), else Chrome, else the default browser.
 

@@ -54,9 +54,10 @@
   and work offline. The old General MIDI sounds remain as an automatic backup.
 
 ### Widget 1.5: Archive tab, and a cloud dot you can trust
-- **Archive tab** on the tall widget, next to Chord Rider and Song Rider: your archived songs from both modules,
-  newest first, each marked with its module. Tap one to open it there. The ‹ › arrows stay on active songs.
-  The tabs share the row evenly and shrink their text to fit narrow widgets; the cloud words moved under them.
+- **Archive** on the tall widget, next to Chord Rider and Song Rider: it switches the list to the archive of
+  the module that's lit (Chord Rider's archive or Song Rider's), newest first. Switch modules while it's on to
+  see the other archive; tap it again to go back. Tap an archived song to open it. The ‹ › arrows stay on active
+  songs. The tabs share the row evenly and shrink their text to fit narrow widgets; the cloud words moved under them.
 - **"Cloud save failed" no longer shows for a dropped connection.** The widget showed red when any cloud
   request failed, including a check for other devices' changes cut off when the phone put the app away, and
   a stale "Saving to cloud" or red state left by the module you weren't using kept showing until you opened
