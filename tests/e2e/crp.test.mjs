@@ -362,7 +362,8 @@ async function main() {
   await test('widget Play: after a pause the open song gets an audio copy under the widget code, and the feed marks it so the widget plays it on the phone (no login)', async open => {
     const page = await open(PHONE);
     await page.context().addInitScript(() => { window.__srsWidgetAudioIdleMs = 1200; });
-    const puts = []; page.on('request', r => { if (r.url().includes('/api/widget/audio') && r.method() === 'PUT') puts.push(r.url()); });
+    // Counted once the server has answered (it stores the copy first), so the copy can be fetched straight after.
+    const puts = []; page.on('response', r => { if (r.url().includes('/api/widget/audio') && r.request().method() === 'PUT' && r.ok()) puts.push(r.url()); });
     await page.evaluate(() => {
       const now = Date.now();
       localStorage.setItem('crp-projects', JSON.stringify([
@@ -399,8 +400,10 @@ async function main() {
     await save(page, 'Alpha Song');
     for (let i = 0; i < 120 && puts.length < 2; i++) await sleep(250);
     assert.equal(puts.length, 2, 'the changed song is sent again');
+    const v2 = new URL(puts[1]).searchParams.get('v');
+    assert.notEqual(v2, copy.v, 'a new version');
     const copy2 = await fetchCopy();
-    assert.notEqual(copy2.v, copy.v);
+    assert.equal(copy2.v, v2, 'the new copy replaces the old one');
     assert.ok(copy2.dur > copy.dur, `longer song, longer copy: ${copy.dur} -> ${copy2.dur}`);
     // A Song Rider song linked to this Chord Rider song plays its copy. One not linked plays its own newest audio
     // (Song Rider points the widget at it, see srp.test.mjs), as does a linked one whose Chord Rider song has no
