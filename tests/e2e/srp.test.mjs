@@ -604,7 +604,7 @@ await test('Song-part headings from chord and lyric sites, chord names and lyric
   await pasteSong(page, ['Verse 1:', 'Low in the valley', '', 'Pre-Chorus 2', 'Hold on', '', 'Chorus x2', 'Sing it loud', '', 'Bridge 2', 'All the roads', '', '[Hook]', 'We ride all night', '', '[Verse 2: MC Example]', 'Back on the block', '', 'Refrain', 'Carry me home', '', 'Instrumental', '| G | D | Em | C |', '', 'Repeat Chorus', '', 'Outro', 'Low in the valley'].join('\n'));
   await sleep(1200);
   assert.deepEqual(await partTitles(page), ['Verse 1', 'Pre-Chorus 2', 'Chorus x2', 'Bridge 2', 'Hook', 'Verse 2: MC Example', 'Refrain', 'Instrumental', 'Repeat Chorus', 'Outro']);
-  await pasteSong(page, ['[Verse 1]', 'Bm7(b5)        E7#9         Am(maj7)', 'Shadows fall but the air is still', 'G6/9           Csus4(add9)  N.C.', 'Hold the line and wait for me', 'A♭maj7         B♭/D         E♭', 'Every song has a melody', 'G                  D', 'A man who walks alone tonight', 'Em                C', 'Am I the only one awake'].join('\n'));
+  await pasteSong(page, ['[Verse 1]', 'Bm7(b5)        E7#9         Am(maj7)', 'Shadows fall but the air is still', 'G6/9           Csus4(add9)  N.C.', 'Hold the line and wait for me', 'A♭maj7         B♭/D         E♭', 'Every song has a melody', 'G                  D', 'A man who walks alone tonight', 'Em                C', 'Am I the only one awake', 'Fm9      Bb13      EbMaj9      Cm9', 'Neo-soul changes all night long'].join('\n'));
   await sleep(1200);
   const cards = (await stored(page))[0].sections['PAGE 1'].map((l) => [l.lyrics, l.notes.filter(Boolean).join(' ')]);
   assert.deepEqual(cards, [
@@ -612,7 +612,8 @@ await test('Song-part headings from chord and lyric sites, chord names and lyric
     ['Hold the line and wait for me', 'G6/9 Csus4(add9) N.C.'],
     ['Every song has a melody', 'Abmaj7 Bb/D Eb'],
     ['A man who walks alone tonight', 'G D'],
-    ['Am I the only one awake', 'Em C']
+    ['Am I the only one awake', 'Em C'],
+    ['Neo-soul changes all night long', 'Fm9 Bb13 EbMaj9 Cm9']
   ]);
   noErrors(page);
   await ctx.close();

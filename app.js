@@ -16,7 +16,18 @@
     sus2:[0,2,7], sus4:[0,5,7], '7sus2':[0,2,7,10], '7sus4':[0,5,7,10],
     dim:[0,3,6], dim7:[0,3,6,9], m7b5:[0,3,6,10], aug:[0,4,8],
     '7b5':[0,4,6,10], '7#5':[0,4,8,10], '7b9':[0,4,7,10,13], '7#9':[0,4,7,10,15],
-    'maj7#11':[0,4,7,11,18]
+    'maj7#11':[0,4,7,11,18],
+    // Extended and altered chords (R&B, neo-soul, jazz, gospel). The 11 chord leaves out the 3rd, the
+    // 13 chords leave out the 11th, as players voice them.
+    '6/9':[0,4,7,9,14], 'm6/9':[0,3,7,9,14], add2:[0,2,4,7], madd2:[0,2,3,7],
+    '11':[0,7,10,14,17], m11:[0,3,7,10,14,17], maj11:[0,4,7,11,14,17],
+    '13':[0,4,7,10,14,21], m13:[0,3,7,10,14,21], maj13:[0,4,7,11,14,21],
+    mMaj9:[0,3,7,11,14], 'maj9#11':[0,4,7,11,14,18], 'maj7#5':[0,4,8,11], 'maj7b5':[0,4,6,11],
+    '9sus4':[0,5,7,10,14], '13sus4':[0,5,7,10,14,21], 'm7#5':[0,3,8,10], 'dim(maj7)':[0,3,6,11],
+    '7#11':[0,4,7,10,18], '9#11':[0,4,7,10,14,18], '7b13':[0,4,7,10,20], '7#9#5':[0,4,8,10,15], '7b9b5':[0,4,6,10,13],
+    '9b5':[0,4,6,10,14], '9#5':[0,4,8,10,14], '7b9#5':[0,4,8,10,13], '7b9b13':[0,4,7,10,13,20], '7#9b13':[0,4,7,10,15,20],
+    '7alt':[0,4,10,13,15,20], '13b9':[0,4,7,10,13,21], '13#9':[0,4,7,10,15,21], '13#11':[0,4,7,10,14,18,21],
+    'm9b5':[0,3,6,10,14], 'm11b5':[0,3,6,10,17], add13:[0,4,7,21], madd13:[0,3,7,21]
   };
 
   // v3.3.23 — expanded pro instrument palette + smooth live switching. All standard entries use the same
@@ -176,11 +187,27 @@
       major6:'6',maj6:'6',minor6:'m6',min6:'m6',
       major7:'maj7',M7:'maj7',minor7:'m7',min7:'m7',
       major9:'maj9',M9:'maj9',minor9:'m9',min9:'m9',
-      minorMajor7:'mMaj7',minMaj7:'mMaj7',mM7:'mMaj7',
-      halfdim7:'m7b5','ø7':'m7b5',o:'dim','°':'dim','o7':'dim7','°7':'dim7','+':'aug'
+      minorMajor7:'mMaj7',minMaj7:'mMaj7',mM7:'mMaj7',mM9:'mMaj9',
+      halfdim7:'m7b5','ø7':'m7b5','ø':'m7b5',o:'dim','°':'dim','o7':'dim7','°7':'dim7','+':'aug',
+      M11:'maj11',M13:'maj13','Δ':'maj7','Δ7':'maj7','Δ9':'maj9','Δ13':'maj13',
+      '69':'6/9',m69:'m6/9',sus:'sus4','7sus':'7sus4','9sus':'9sus4','13sus':'13sus4',
+      '+7':'7#5',aug7:'7#5','7+':'7#5','7aug':'7#5','9+':'9#5','+9':'9#5',
+      'm7-5':'m7b5','7-5':'7b5','7+5':'7#5','7-9':'7b9','7+9':'7#9','7+11':'7#11',
+      'maj7+5':'maj7#5','+maj7':'maj7#5',augmaj7:'maj7#5',dimMaj7:'dim(maj7)',dimmaj7:'dim(maj7)',
+      m13b5:'m11b5',alt:'7alt',alt7:'7alt','7b9#9':'7alt','6add9':'6/9',m6add9:'m6/9'
     };
+    // "Maj9", "MAJ7", "Ma7" and "maj" all mean major; "mi7" and "-7" minor. "C(add9)" and "Bm7(b5)" lose
+    // their brackets; "Cmmaj7" (all caps typed as "CMMAJ7") is the minor-major 7th.
+    q=q.replace(/^\((.*)\)$/,'$1');
+    if(!Object.prototype.hasOwnProperty.call(exact,q)&&!(q in QUALITY))q=q.replace(/[()]/g,'');
     if(Object.prototype.hasOwnProperty.call(exact,q))q=exact[q];
-    else q=q.replace(/^minor/i,'m').replace(/^min/i,'m').replace(/^major/i,'maj');
+    else{
+      q=q.replace(/^minor/i,'m').replace(/^min/i,'m').replace(/^major/i,'maj').replace(/^maj/i,'maj')
+        .replace(/^Ma(?=\d)/,'maj').replace(/^mi(?=\d)/,'m').replace(/^-/,'m').replace(/^mmaj/i,'mMaj').replace(/^mM(?=\d)/,'mMaj')
+        .replace(/^Δ/,'maj').replace(/^M(?=\d)/,'maj');
+      if(Object.prototype.hasOwnProperty.call(exact,q))q=exact[q];
+      else if(!(q in QUALITY)&&/^m/.test(q)&&!/^maj|^mMaj/.test(q)&&Object.prototype.hasOwnProperty.call(exact,q.slice(1))&&('m'+exact[q.slice(1)]) in QUALITY)q='m'+exact[q.slice(1)];
+    }
     return q;
   }
   // Accepts slash chords ("G/B", "D/F#", "Am7/G"): `base` is the chord without
@@ -237,7 +264,7 @@
   }
   function spellInKey(pitch,key){return spellFromTonic(keyTonic(key),pitch,keyPrefersFlats(key));}
   // Chord tones spelled from the chord root (Bb chord = Bb D F, never A# D F).
-  const CHORD_TONE_DEGREE={0:1,1:2,2:2,3:3,4:3,5:4,6:5,7:5,8:5,9:6,10:7,11:7,13:2,14:2,15:2,17:4,18:4};
+  const CHORD_TONE_DEGREE={0:1,1:2,2:2,3:3,4:3,5:4,6:5,7:5,8:5,9:6,10:7,11:7,13:2,14:2,15:2,17:4,18:4,20:6,21:6};
   function chordToneNames(name){
     const c=parseChord(name);if(!c)return new Map();
     const rootPc=NOTE_INDEX[c.root],flats=c.root.includes('b')||(c.root.length===1&&keyPrefersFlats(enteredKey()||{root:'C',minor:false})),names=new Map();
@@ -649,29 +676,25 @@
     return `<svg viewBox="0 0 ${w} ${h}"><text x="4" y="12" fill="#9aa3ad" font-size="11">Octave ${state.octave>0?'+':''}${state.octave}</text>${ws}${bs}</svg>`;
   }
 
+  // Root, 3rd (or sus note) and 5th of a chord, its 7th, and the colour tone a voicing should show,
+  // all read from the QUALITY table so every chord type there gets sensible guitar shapes.
   function chordCoreIntervals(c){
-    const q=c.quality;
+    const q=c.quality,ivs=QUALITY[q]||[0,4,7],low=new Set(ivs.filter(i=>i<12));
     if(q==='5')return[0,7,7];
-    if(q==='dim'||q==='dim7'||q==='m7b5')return[0,3,6];
-    if(q==='aug'||q==='7#5')return[0,4,8];
-    if(q==='7b5')return[0,4,6];
-    if(q==='sus2'||q==='7sus2')return[0,2,7];
-    if(q==='sus4'||q==='7sus4')return[0,5,7];
-    return q.startsWith('m')&&!q.startsWith('maj')?[0,3,7]:[0,4,7];
+    const third=[4,3,5,2].find(i=>low.has(i))??(ivs.includes(17)?5:4);
+    const fifth=[7,6,8].find(i=>low.has(i))??7;
+    return[0,third,fifth];
   }
   function seventhInterval(c){
-    if(['7','9','m7','m9','m7b5','7sus2','7sus4','7b5','7#5','7b9','7#9'].includes(c.quality))return 10;
-    if(['maj7','maj9','mMaj7','maj7#11'].includes(c.quality))return 11;
     if(c.quality==='dim7')return 9;
-    return null;
+    const ivs=QUALITY[c.quality]||[];
+    return ivs.includes(11)?11:ivs.includes(10)?10:null;
   }
   function extensionInterval(c){
-    if(['9','maj9','m9','add9','madd9'].includes(c.quality))return 2;
-    if(c.quality==='7b9')return 1;
-    if(c.quality==='7#9')return 3;
-    if(['add11','madd11'].includes(c.quality))return 5;
-    if(c.quality==='maj7#11')return 6;
-    if(['6','m6'].includes(c.quality))return 9;
+    const ivs=QUALITY[c.quality]||[];
+    for(const iv of [21,20,18,17,13,15,14])if(ivs.includes(iv))return iv-12;
+    if(c.quality!=='dim7'&&ivs.includes(9))return 9;
+    if(ivs.includes(2)&&ivs.includes(3)||ivs.includes(2)&&ivs.includes(4))return 2;
     return null;
   }
   function fretCandidates(stringMidi,pc,maxFret=15){

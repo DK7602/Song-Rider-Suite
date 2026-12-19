@@ -149,6 +149,29 @@ async function main() {
     assert.equal(notes[0], 'B3', `G/B voicing ${notes.join(' ')}`);
   });
 
+  await test('extended chords: 13ths, 11ths, 6/9, altered dominants and "Maj" spellings are read, voiced and drawn', async open => {
+    const page = await open();
+    await build(page, 'Fm9, Bb13, EbMaj9, Cm9');
+    assert.equal(await page.textContent('#status'), '');
+    assert.deepEqual(await cards(page), ['Fm9', 'Bb13', 'Ebmaj9', 'Cm9']);
+    await addLine(page, 'Dm11 G13 Cmaj13 C6/9 C69 Am7(b5) Cm(maj7) G7alt Bbmaj9#11 F13sus4 E7b13 CM13 Gsus');
+    assert.equal(await page.textContent('#status'), '');
+    assert.deepEqual((await cards(page)).slice(4), ['Dm11', 'G13', 'Cmaj13', 'C6/9', 'C6/9', 'Am7b5', 'CmMaj7', 'G7alt', 'Bbmaj9#11', 'F13sus4', 'E7b13', 'Cmaj13', 'Gsus4']);
+    // Bb13 = Bb D F Ab C G: the 7th is there, the 13th on top.
+    const pcs = await page.evaluate(() => window.CRPCore.notesFor({ type: 'chord', value: 'Bb13' }, window.CRPCore.snapshot()).map(n => n.replace(/-?\d+$/, '')));
+    for (const n of ['A#', 'D', 'F', 'G#', 'C', 'G']) assert.ok(pcs.includes(n), `Bb13 has ${n}: ${pcs.join(' ')}`);
+    // Every card draws a diagram on piano and on guitar (every neck style).
+    const diagramsOk = () => page.$$eval('#progression .progression-line:not(.carousel-clone) .chord-card', els => els.every(e => e.querySelector('.diagram svg')));
+    assert.ok(await diagramsOk(), 'piano diagrams');
+    for (const neck of ['open', 'triad', 'barre', 'power', 'shell', 'inversion', 'color']) {
+      await page.evaluate(n => window.CRPCore.apply({ ...window.CRPCore.snapshot(), instrument: 'guitar', neck: n }), neck); await sleep(150);
+      assert.ok(await diagramsOk(), `guitar ${neck} diagrams`);
+    }
+    // Still not chords.
+    await addLine(page, 'Hm7 C7x Abc');
+    assert.match(await page.textContent('#status'), /Skipped unrecognized: Hm7, C7x, Abc/);
+  });
+
   await test('Scale Rider has R&B and the other common genres, and every progression in every key is playable', async open => {
     const page = await open(PHONE);
     const audit = await page.evaluate(() => window.ScaleRider.audit());

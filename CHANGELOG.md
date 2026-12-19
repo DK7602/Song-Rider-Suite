@@ -53,6 +53,19 @@
 - The sounds are served by the app itself and kept on the device after first use, so they load faster
   and work offline. The old General MIDI sounds remain as an automatic backup.
 
+### More chords: 13ths, 11ths, 6/9 and altered chords
+- Chord Rider now reads **13th chords** (C13, Cm13, Cmaj13, C13sus4, C13b9, C13#9, C13#11), **11th chords**
+  (C11, Cm11, Cmaj11, Cm11b5), **6/9 chords** (C6/9, Cm6/9; C69 works too), **9sus4**, **mMaj9**,
+  **maj9#11**, **maj7#5**, **m7#5**, **dim(maj7)**, **add2** and **add13**, and altered dominants (7#11, 9#11,
+  7b13, 7#9#5, 7b9b5, 7b9#5, 9b5, 9#5, 7b9b13, 7#9b13 and 7alt). Each one plays, shows its notes on the piano and
+  draws a guitar shape in every neck style.
+- More ways of writing a chord are understood: **Maj** with a capital M (EbMaj9), **mi7**, **-7**, **Δ**/**Δ7**,
+  **M13**, **sus** (= sus4), **9sus**, **+7**/**aug7**, **ø**, and chords in brackets (C(add9), Bm7(b5), Cm(maj7)).
+- Song Rider: chord rows with these chords (for example `Fm9 Bb13 EbMaj9 Cm9`) are recognised as chords, and
+  9th, 11th and 13th chords now play with their 7th (C13 = C E G Bb D A, Cmaj9 = C E G B D).
+- Scale Rider: Neo-Soul, Jazz Standards, Smooth Jazz and Urban Gospel gained progressions with 11ths and 13ths,
+  including ii9–V13–Imaj9–vi9 (Fm9 Bb13 Ebmaj9 Cm9 in Eb).
+
 ### Scale Rider: R&B and nine more genres
 - **New genres**: R&B (Classic R&B, 90s R&B, Neo-Soul, Contemporary R&B, Slow Jam, Alternative R&B),
   Soul, Funk (with Disco and Boogie), Jazz (Standards, Bebop, Modal, Bossa Nova, Smooth Jazz, Jazz Ballad,

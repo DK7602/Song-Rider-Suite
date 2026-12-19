@@ -1001,7 +1001,7 @@ return null;
 // (m, min, maj, M, dim, °, ø, Δ, aug, +, -, sus, add, alt, no, 2/4/5/6/7/9/11/13, b/# alterations, parentheses such
 // as C(add9) or Bm7(b5), 6/9), then an optional /bass note. N.C. (no chord) counts too. Words such as
 // "Amazing", "Grace", "Be", "Am I" or "Add" are lyrics, not chords.
-const SRP_CHORD_RE = /^[A-G](?:#|b)?(?:maj|min|mi|m|M|dim|aug|sus|add|alt|(?:no|omit)[35]?|°|ø|Δ|\+|-|#|b|13|11|9|7|6|5|4|2|\(|\)|\/(?=9|11|13)|,(?=\d))*(?:\/[A-G](?:#|b)?)?$/;
+const SRP_CHORD_RE = /^[A-G](?:#|b)?(?:maj|Maj|MAJ|min|mi|m|M|dim|aug|sus|add|alt|(?:no|omit)[35]?|°|ø|Δ|\+|-|#|b|13|11|9|7|6|5|4|2|\(|\)|\/(?=9|11|13)|,(?=\d))*(?:\/[A-G](?:#|b)?)?$/;
 function srpNormChordToken(tok){
   let t = String(tok || "").trim().replace(/♯/g, "#").replace(/♭/g, "b").replace(/\u00A0/g, "");
   if(/^\(?N\.?C\.?\)?$/i.test(t)) return "N.C.";
@@ -5222,7 +5222,8 @@ function transposeFullSectionBodyForDisplay(text, semis){
 
 /***********************
 CHORD → INTERVALS → MIDIs
-Supports: maj, m, dim, aug, sus2/sus4, 6, 7, maj7, m7, add9, 9, maj9, m9
+Supports: maj, m, dim, aug, sus2/sus4, 6, 6/9, 7, maj7, m7, add9, 9, maj9, m9, 11, m11, 13, maj13, m13,
+b5/#5/b9/#9/#11/b13 alterations and alt
 Also supports slash bass: D/F#
 ***********************/
 function parseChordToken(raw){
@@ -5235,7 +5236,8 @@ function parseChordToken(raw){
     .replace(/\s+/g,"")
     .trim();
 
-  const parts = s.split("/");
+  // "C6/9" and "Cm6/9" are one chord, not C6 over a bass note; "C6/9/E" still has E in the bass.
+  const parts = s.replace(/6\/9/g, "69").split("/");
   const main = parts[0] || "";
   const bassTok = parts[1] || "";
 
@@ -5251,9 +5253,11 @@ function parseChordToken(raw){
     .replace(/^maj/i,"maj")
     .replace(/^min/i,"m")
     .replace(/^-/,"m")
-    .replace(/^M7/,"maj7")
-    .replace(/Δ7/i,"maj7")
-    .replace(/ø/i,"m7b5");
+    .replace(/^M(?=\d)/,"maj")
+    .replace(/^Ma(?=\d)/,"maj")
+    .replace(/Δ7?/i,"maj7")
+    .replace(/ø7?/i,"m7b5")
+    .replace(/^alt$/,"7alt");
 
   const q = qual.toLowerCase();
   const bassPC = bassTok ? noteToPC(bassTok) : null;
@@ -5262,7 +5266,7 @@ function parseChordToken(raw){
   if(/sus2/i.test(qual)) triad = "sus2";
   else if(/sus4|sus/i.test(qual)) triad = "sus4";
   else if(/m7b5|hdim|ø/i.test(qual)) triad = "dim";
-  else if(/dim|o/i.test(qual)) triad = "dim";
+  else if(/dim|°|^o/i.test(qual)) triad = "dim";
   else if(/aug|\+/i.test(qual)) triad = "aug";
   else if(/^m(?!aj)/i.test(qual)) triad = "min";
 
@@ -5277,11 +5281,14 @@ function parseChordToken(raw){
   const addIv = (iv) => { if(!intervals.includes(iv)) intervals.push(iv); };
   const removeIv = (ivs) => { intervals = intervals.filter(iv => !ivs.includes(iv)); };
 
-  const hasMaj7 = /maj7/.test(q) || /mmaj7/.test(q) || /minmaj7/.test(q);
-  const hasDim7 = /dim7|o7/.test(q);
+  // 9, 11 and 13 chords carry the 7th too (C13 = C E G Bb D A, Cmaj9 = C E G B D); "add" and 6/9 chords do not.
+  const qNoAdd = q.replace(/add\d+|69/g, "");
+  const hasExt = /(^|[^#b0-9])(9|11|13)/.test(qNoAdd);
+  const hasMaj7 = /maj(7|9|11|13)/.test(q) || /mmaj7/.test(q) || /minmaj7/.test(q);
+  const hasDim7 = /dim7|o7|°7/.test(q);
   const hasHalfDim7 = /m7b5|hdim|ø/.test(q);
-  const hasAny7 = /7/.test(q);
-  const has6 = /(^|[^0-9])6([^0-9]|$)/.test(q);
+  const hasAny7 = /7/.test(q) || hasExt;
+  const has6 = /(^|[^0-9])6([^0-9]|$)/.test(q) || /69/.test(q);
 
   if(hasDim7) addIv(9);
   else if(hasMaj7) addIv(11);
@@ -5295,9 +5302,10 @@ function parseChordToken(raw){
   if(/add11/.test(q)) addIv(17);
   if(/add13/.test(q)) addIv(21);
 
-  if(/(^|[^a-z])9([^0-9]|$)|maj9|m9/.test(q)) addIv(14);
-  if(/(^|[^a-z])11([^0-9]|$)/.test(q)) addIv(17);
-  if(/(^|[^a-z])13([^0-9]|$)/.test(q)) addIv(21);
+  if(/(^|[^a-z#])9([^0-9]|$)|maj9|m9|69/.test(q) || (/(^|[^#b0-9])(11|13)/.test(qNoAdd) && !/[#b]9/.test(q))) addIv(14);
+  if(/(^|[^#b0-9])11([^0-9]|$)/.test(qNoAdd)) addIv(17);
+  if(/(^|[^#b0-9])13([^0-9]|$)/.test(qNoAdd)) addIv(21);
+  if(/alt/.test(q)){ removeIv([7]); addIv(13); addIv(15); addIv(20); }
 
   if(/b9/.test(q)) addIv(13);
   if(/#9/.test(q)) addIv(15);

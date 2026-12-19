@@ -15,7 +15,7 @@ const GENRES={
   'Contemporary Worship':['I-V-vi-IV','vi-IV-I-V','I-IV-vi-V','IV-I-V-vi','I-V-IV-I'],
   'Black Gospel':['Imaj7-iii7-vi7-ii7-V7-Imaj7','I-III7-vi-II7-V7-I','I-IVmaj7-iv-I','I-vi7-ii7-V7','I-IV-V-IV'],
   'Southern Gospel':['I-IV-V-I','I-IV-I-V','I-vi-IV-V','I-IV-ii-V-I','I-V7-IV-I'],
-  'Urban Gospel':['Imaj7-vi7-ii7-V7','Imaj7-iii7-IVmaj7-iv7','IVmaj7-iii7-ii7-V7','Imaj7-IVmaj7-ii7-V7','I-III7-vi7-II7-V7'],
+  'Urban Gospel':['Imaj7-vi7-ii7-V7','Imaj7-iii7-IVmaj7-iv7','IVmaj7-iii7-ii7-V7','Imaj7-IVmaj7-ii7-V7','I-III7-vi7-II7-V7','IVmaj9-V13-iii11-vi9','I6/9-IVmaj9-ii11-V13sus4'],
   'Praise & Worship':['I-IV-V-IV','I-V-vi-IV','IV-I-V-vi','I-IV-I-V','vi-IV-I-V'],
   'Traditional Hymns':['I-IV-I-V-I','I-vi-ii-V-I','I-V-I-IV-V-I','I-IV-ii-V-I','I-ii-V7-I'],
   'Modern Hymns':['I-IV-V-vi','I-vi-IV-V','I-iii-IV-V','I-V-vi-IV','IV-I-V-I'],
@@ -28,7 +28,7 @@ const GENRES={
  'R&B':{
   'Classic R&B':['I-vi-IV-V','I-IV-I-V7','I7-IV7-I7-V7','I-vi-ii-V','I-iii-IV-V'],
   '90s R&B':['Imaj7-iii7-vi7-IVmaj7','ii7-V7-Imaj7-vi7','IVmaj7-iii7-vi7-ii7','i7-iv7-bVIImaj7-bIIImaj7','Imaj7-vi7-ii7-V7'],
-  'Neo-Soul':['ii9-V9-Imaj9-vi9','Imaj9-iii7-vi9-IVmaj9','IVmaj9-iii7-vi7-ii9','i9-iv9-bVIImaj7-bIIImaj9','Imaj7-I7-IVmaj7-iv7'],
+  'Neo-Soul':['ii9-V9-Imaj9-vi9','Imaj9-iii7-vi9-IVmaj9','IVmaj9-iii7-vi7-ii9','i9-iv9-bVIImaj7-bIIImaj9','Imaj7-I7-IVmaj7-iv7','ii9-V13-Imaj9-vi9','IVmaj9-iii11-vi11-ii11-V13sus4'],
   'Contemporary R&B':['vi-IV-I-V','IVmaj7-V-iii7-vi','i-bVI-bIII-bVII','ii7-IVmaj7-Imaj7-V','i7-bVImaj7-bVII-i7'],
   'Slow Jam':['Imaj7-vi7-ii7-V7','IVmaj7-V7-iii7-vi7','Imaj9-IVmaj9-iii7-vi7','ii7-V7sus4-V7-Imaj7','I-iii7-IV-iv6'],
   'Alternative R&B':['i9-bVImaj7-bIIImaj7-bVII','IVmaj7-iv6-Imaj7-vi7','i7-v7-bVImaj7-bVII','Imaj7-IVmaj7#11-iii7-vi9','i-bIII-bVII-iv7']
@@ -46,11 +46,11 @@ const GENRES={
   Boogie:['ii9-V9-Imaj9-vi9','IVmaj7-iii7-ii7-Imaj7','i9-iv9-bVII9-bIIImaj9','Imaj9-IVmaj9-iii7-vi7','ii7-iii7-IVmaj7-V7sus4']
  },
  Jazz:{
-  Standards:['ii7-V7-Imaj7','Imaj7-vi7-ii7-V7','iii7-VI7-ii7-V7','Imaj7-IV7-iii7-VI7-ii7-V7-Imaj7','iim7b5-V7b9-i7'],
+  Standards:['ii7-V7-Imaj7','Imaj7-vi7-ii7-V7','iii7-VI7-ii7-V7','Imaj7-IV7-iii7-VI7-ii7-V7-Imaj7','iim7b5-V7b9-i7','ii9-V13-Imaj9','Imaj7-VI7b9-ii9-V13'],
   Bebop:['Imaj7-VI7-ii7-V7','iii7-VI7-ii7-V7-Imaj7','I7-IV7-I7-v7-I7','ii7-V7-iii7-VI7-ii7-V7-Imaj7','Imaj7-#Idim7-ii7-V7'],
   Modal:['i7-IV7','i7-ii7','Imaj7-II7','i7-bIImaj7','I7sus4-bVIImaj7'],
   'Bossa Nova':['Imaj7-II7-ii7-V7','ii7-V7b9-Imaj7-VI7','Imaj7-iv6-iii7-VI7','i7-iv7-V7b9-i7','Imaj9-I6-ii9-V7b9'],
-  'Smooth Jazz':['Imaj9-IVmaj9','ii9-V9-Imaj9','IVmaj7-V7sus4-iii7-vi9','i9-bVImaj7-bVIImaj7-i9','Imaj7-iii7-IVmaj7-V7sus4'],
+  'Smooth Jazz':['Imaj9-IVmaj9','ii9-V9-Imaj9','IVmaj7-V7sus4-iii7-vi9','i9-bVImaj7-bVIImaj7-i9','Imaj7-iii7-IVmaj7-V7sus4','IVmaj9-V13sus4-Imaj9-vi11'],
   'Jazz Ballad':['Imaj7-vi7-ii7-V7','Imaj7-I7-IVmaj7-iv6','iii7-VI7b9-ii7-V7','Imaj7-#Idim7-ii7-V7','IVmaj7-iv6-iii7-VI7-ii7-V7-Imaj7'],
   'Gypsy Jazz':['i6-iv6-V7-i6','i6-V7b9-i6','i6-iv6-i6-V7','iim7b5-V7-i6','i6-bVI7-V7-i6']
  },
