@@ -5,9 +5,9 @@ const GENRES={
  Classical:{Baroque:['I-IV-V-I','I-vi-ii-V','I-V-vi-iii-IV-I-IV-V','i-iv-V-i','i-bVI-bIII-bVII'],Classical:['I-V-I-IV-I-V-I','I-ii-V-I','I-vi-IV-V','i-iv-V-i','I-IV-ii-V'],Romantic:['I-iii-IV-iv','I-V7-vi-IV','i-bVI-bIII-bVII','i-iv-bVI-V','I-vi-ii-V']},
  Country:{Traditional:['I-IV-V-I','I-V-IV-I','I-IV-I-V','I-vi-IV-V','I-V-vi-IV'],Modern:['I-V-vi-IV','vi-IV-I-V','I-IV-vi-V','I-V-IV-V','I-iii-IV-I'],Outlaw:['I-bVII-IV-I','i-bVII-bVI-bVII','I-IV-I-V','i-bIII-bVII-IV','I-bVII-I']},
  Cultural:{African:['I-IV-I-V','I-bVII-IV-I','i-bVII-bVI-bVII','I-V-IV-I','i-IV-bVII-i'],Arabic:['i-bII-V-i','i-bII-bVII-i','i-iv-bII-V','i-bVI-V-i','i-bII-i'],Chinese:['I-ii-V-I','I-V-vi-I','i-bIII-iv-i','I-IV-V-I','i-bVII-i'],Indian:['I-bII-I','i-IV-i-bVII','I-IV-I-V','i-bVII-bVI-i','I-V-IV-I'],Japanese:['i-bII-v-i','i-bVI-bVII-i','I-ii-V-I','i-bIII-bVII-i','i-iv-bII-i'],Latin:['I-IV-V-IV','i-iv-V-i','I-V-vi-IV','i-bVII-bVI-V','I-vi-ii-V']},
- EDM:{House:['i-bVI-bIII-bVII','I-V-vi-IV','vi-IV-I-V','i-bVII-bVI-bVII','I-vi-IV-V'],Techno:['i-bVI-i-bVII','i-bII-i-bVII','i-iv-i-bVII','i-bIII-bVII-i','i-bVI-bVII-i'],Trance:['i-bVI-bIII-bVII','vi-IV-I-V','i-bVII-bVI-bIII','I-V-vi-IV','i-bIII-bVII-bVI'],Dubstep:['i-bVI-bVII-i','i-bII-bVI-V','i-bVII-bIII-bVI','i-iv-bVI-V','i-bVI-bIII-bVII'],'Future Bass':['I-iii-vi-IV','vi-IV-I-V','I-V-vi-IV','IV-V-iii-vi','I-vi-IV-V'],'Drum & Bass':['i-bVI-bIII-bVII','i-bVII-bVI-bVII','i-iv-bIII-bVII','vi-IV-I-V','i-bIII-bVI-bVII']},
+ EDM:{House:['i-bVI-bIII-bVII','I-V-vi-IV','vi-IV-I-V','i-bVII-bVI-bVII','I-vi-IV-V'],Techno:['i-bVI-i-bVII','i-bII-i-bVII','i-iv-i-bVII','i-bIII-bVII-i','i-bVI-bVII-i'],Trance:['i-bVI-bIII-bVII','vi-IV-I-V','i-bVII-bVI-bIII','I-V-vi-IV','i-bIII-bVII-bVI'],Dubstep:['i-bVI-bVII-i','i-bII-bVI-V','i-bVII-bIII-bVI','i-iv-bVI-V','i-bVI-bIII-bVII'],'Future Bass':['I-iii-vi-IV','vi-IV-I-V','I-V-vi-IV','IV-V-iii-vi','I-vi-IV-V'],'Drum & Bass':['i-bVI-bIII-bVII','i-bVII-bVI-bVII','i-iv-bIII-bVII','vi-IV-I-V','i-bIII-bVI-bVII'],Synthwave:['i-bVI-bIII-bVII','i-bVII-bVI-bVII','vi-IV-I-V','i-iv-bVI-bVII','i-bVI-bVII-i']},
  Metal:{Heavy:['i-bVI-bVII-i','i-bVII-bVI-V','i-bII-bVII-i','i-iv-bVI-V','i-bIII-bVII-i'],Thrash:['i-bII-i-bIII','i-bVII-bII-i','i-iv-bII-i','i-bVI-bVII-i','i-bIII-bII-i'],Doom:['i-bVI-bII-i','i-bVII-bVI-i','i-iv-bII-i','i-bIII-bII-i','i-bVI-bVII-V'],Metalcore:['i-bVI-bIII-bVII','i-bVII-bVI-bIII','i-iv-bVI-bVII','i-bIII-bVII-bVI','i-bVI-bVII-i'],Progressive:['i-bIII-IV-bVI','i-iv-bVII-bIII','i-bII-bVI-V','i-bVI-iv-V','i-bIII-bVII-IV']},
- Pop:{Contemporary:['I-V-vi-IV','vi-IV-I-V','I-vi-IV-V','IV-I-V-vi','I-iii-IV-V'],Ballad:['I-iii-IV-iv','I-V7-vi-IV','I-vi-ii-V','vi-IV-I-V','I-IV-iv-I'],Dance:['vi-IV-I-V','I-V-vi-IV','I-vi-IV-V','IV-V-iii-vi','i-bVI-bIII-bVII']},
+ Pop:{Contemporary:['I-V-vi-IV','vi-IV-I-V','I-vi-IV-V','IV-I-V-vi','I-iii-IV-V'],Ballad:['I-iii-IV-iv','I-V7-vi-IV','I-vi-ii-V','vi-IV-I-V','I-IV-iv-I'],Dance:['vi-IV-I-V','I-V-vi-IV','I-vi-IV-V','IV-V-iii-vi','i-bVI-bIII-bVII'],'K-Pop':['vi-IV-I-V','i-bVI-bVII-i','IVmaj7-V7-iii7-vi7','I-V-vi-iii-IV-I-IV-V','ii7-V7-iii7-vi7'],'Indie Pop':['I-iii-IV-iv','Imaj7-IVmaj7','vi-IV-I-V','I-V-vi-IV','IV-vi-I-V'],'Synth-Pop':['i-bVI-bIII-bVII','vi-IV-I-V','i-bVII-bVI-bVII','I-V-vi-IV','i-iv-bVI-bVII']},
  Rap:{'Hip Hop':['i-iv-v-i','i-bVI-bIII-bVII','i-bVII-bVI-bVII','i-bIII-iv-bVII','i-bVI-iv-V'],'Boom Bap':['i7-iv7-bVII7-bIIImaj7','i7-bVImaj7-iv7-V7','i7-bIIImaj7-iv7-bVII7','i7-iv7-i7-V7','i7-bVII7-bVImaj7-V7'],'G-Funk':['i7-IV7-i7-V7','i7-bVII7-IV7-i7','i9-IV9-bVII9-i9','i7-bIIImaj7-IV7-i7','i9-bVII9-iv9-V9'],Trap:['i-bVI-bIII-bVII','i-bVII-bVI-i','i-bII-bVI-V','i-iv-bVI-V','i-bIII-bVII-bVI'],Drill:['i-bII-bVI-V','i-bVII-bVI-V','i-bIII-bII-i','i-bVI-bVII-i','i-iv-bII-V'],'Lo-Fi':['i7-iv7-bVII7-bIIImaj7','Imaj7-iii7-vi7-ii7','ii7-V7-Imaj7-vi7','i9-bVImaj7-iv9-V7','Imaj7-vi7-ii7-V7'],Memphis:['i-bII-i-bVII','i-bVI-bVII-i','i-bIII-bII-i','i-iv-bII-i','i-bVII-bVI-V']},
 
  Worship:{
@@ -24,7 +24,71 @@ const GENRES={
   'Gospel Choir':['I-IV-I-V','I-vi-ii-V-I','I-IV-iv-I','I-III7-vi-II7-V7-I','I-IV-V7-I'],
   'Contemporary Christian (CCM)':['I-V-vi-IV','vi-IV-I-V','I-iii-IV-V','IV-I-V-vi','I-vi-IV-V']
  },
- Rock:{Classic:['I-bVII-IV-I','I-IV-V-I','I-V-vi-IV','I-bIII-IV-I','i-bVII-bVI-bVII'],Alternative:['I-iii-IV-iv','i-bIII-bVII-IV','I-V-IV-iv','i-bVI-bIII-bVII','I-bVII-IV-I'],Punk:['I-IV-V-IV','I-V-IV-I','I-bVII-IV-I','vi-IV-I-V','I-IV-I-V'],Grunge:['i-bVI-bIII-bVII','I-bIII-bVII-IV','i-bVII-bVI-i','I-bVII-IV-I','i-bII-bVII-i'],'Hard Rock':['i-bVII-IV-i','I-bVII-IV-I','i-bVI-bVII-i','I-IV-bVII-I','i-bIII-IV-bVII'],Progressive:['i-bIII-IV-bVI','I-iii-IV-bVI','i-iv-bVII-bIII','I-bVII-ii-IV','i-bII-bVI-V']}
+ Rock:{Classic:['I-bVII-IV-I','I-IV-V-I','I-V-vi-IV','I-bIII-IV-I','i-bVII-bVI-bVII'],Alternative:['I-iii-IV-iv','i-bIII-bVII-IV','I-V-IV-iv','i-bVI-bIII-bVII','I-bVII-IV-I'],Punk:['I-IV-V-IV','I-V-IV-I','I-bVII-IV-I','vi-IV-I-V','I-IV-I-V'],Grunge:['i-bVI-bIII-bVII','I-bIII-bVII-IV','i-bVII-bVI-i','I-bVII-IV-I','i-bII-bVII-i'],'Hard Rock':['i-bVII-IV-i','I-bVII-IV-I','i-bVI-bVII-i','I-IV-bVII-I','i-bIII-IV-bVII'],Progressive:['i-bIII-IV-bVI','I-iii-IV-bVI','i-iv-bVII-bIII','I-bVII-ii-IV','i-bII-bVI-V'],Indie:['I-iii-IV-iv','vi-IV-I-V','I-V-vi-IV','Iadd9-IV-vi-V','I-bVII-IV-I'],'Pop Punk':['I-V-vi-IV','vi-IV-I-V','I-IV-vi-V','IV-I-V-vi','I-V-IV-V']},
+ 'R&B':{
+  'Classic R&B':['I-vi-IV-V','I-IV-I-V7','I7-IV7-I7-V7','I-vi-ii-V','I-iii-IV-V'],
+  '90s R&B':['Imaj7-iii7-vi7-IVmaj7','ii7-V7-Imaj7-vi7','IVmaj7-iii7-vi7-ii7','i7-iv7-bVIImaj7-bIIImaj7','Imaj7-vi7-ii7-V7'],
+  'Neo-Soul':['ii9-V9-Imaj9-vi9','Imaj9-iii7-vi9-IVmaj9','IVmaj9-iii7-vi7-ii9','i9-iv9-bVIImaj7-bIIImaj9','Imaj7-I7-IVmaj7-iv7'],
+  'Contemporary R&B':['vi-IV-I-V','IVmaj7-V-iii7-vi','i-bVI-bIII-bVII','ii7-IVmaj7-Imaj7-V','i7-bVImaj7-bVII-i7'],
+  'Slow Jam':['Imaj7-vi7-ii7-V7','IVmaj7-V7-iii7-vi7','Imaj9-IVmaj9-iii7-vi7','ii7-V7sus4-V7-Imaj7','I-iii7-IV-iv6'],
+  'Alternative R&B':['i9-bVImaj7-bIIImaj7-bVII','IVmaj7-iv6-Imaj7-vi7','i7-v7-bVImaj7-bVII','Imaj7-IVmaj7#11-iii7-vi9','i-bIII-bVII-iv7']
+ },
+ Soul:{
+  Motown:['I-vi-IV-V','I-IV-I-V7','I-iii-IV-V','I-V-vi-IV','I-ii7-V7-I'],
+  'Southern Soul':['I-IV-I-V7','I7-IV7-I7-V7','I-vi-IV-V','I-iii-IV-iv','I-bVII-IV-I'],
+  'Classic Soul':['I-vi-ii-V','Imaj7-vi7-ii7-V7','I-I7-IV-iv','I-III7-vi-IV','i7-iv7-i7-V7'],
+  'Philly Soul':['Imaj7-ii7-iii7-IVmaj7','IVmaj7-V7-iii7-vi7','ii7-V7-Imaj7-IVmaj7','Imaj9-vi9-ii9-V9','I-vi7-IVmaj7-V7sus4']
+ },
+ Funk:{
+  'Classic Funk':['I7-IV7','i7-IV7','I9-IV9-I9-V9','i7-bVII7-i7-IV7','I7-bVII7-IV7-I7'],
+  'P-Funk':['i7-IV9','i9-bVII9-i9-IV9','I7#9-IV7-I7#9-bVII7','i7-iv7-bVII7-bIII7','I9-bVII9-IV9-I9'],
+  Disco:['vi7-ii7-V7-Imaj7','i7-iv7-bVII7-bIIImaj7','Imaj7-iii7-vi7-ii7','ii7-V7-Imaj7-vi7','i7-bVImaj7-bVII7-i7'],
+  Boogie:['ii9-V9-Imaj9-vi9','IVmaj7-iii7-ii7-Imaj7','i9-iv9-bVII9-bIIImaj9','Imaj9-IVmaj9-iii7-vi7','ii7-iii7-IVmaj7-V7sus4']
+ },
+ Jazz:{
+  Standards:['ii7-V7-Imaj7','Imaj7-vi7-ii7-V7','iii7-VI7-ii7-V7','Imaj7-IV7-iii7-VI7-ii7-V7-Imaj7','iim7b5-V7b9-i7'],
+  Bebop:['Imaj7-VI7-ii7-V7','iii7-VI7-ii7-V7-Imaj7','I7-IV7-I7-v7-I7','ii7-V7-iii7-VI7-ii7-V7-Imaj7','Imaj7-#Idim7-ii7-V7'],
+  Modal:['i7-IV7','i7-ii7','Imaj7-II7','i7-bIImaj7','I7sus4-bVIImaj7'],
+  'Bossa Nova':['Imaj7-II7-ii7-V7','ii7-V7b9-Imaj7-VI7','Imaj7-iv6-iii7-VI7','i7-iv7-V7b9-i7','Imaj9-I6-ii9-V7b9'],
+  'Smooth Jazz':['Imaj9-IVmaj9','ii9-V9-Imaj9','IVmaj7-V7sus4-iii7-vi9','i9-bVImaj7-bVIImaj7-i9','Imaj7-iii7-IVmaj7-V7sus4'],
+  'Jazz Ballad':['Imaj7-vi7-ii7-V7','Imaj7-I7-IVmaj7-iv6','iii7-VI7b9-ii7-V7','Imaj7-#Idim7-ii7-V7','IVmaj7-iv6-iii7-VI7-ii7-V7-Imaj7'],
+  'Gypsy Jazz':['i6-iv6-V7-i6','i6-V7b9-i6','i6-iv6-i6-V7','iim7b5-V7-i6','i6-bVI7-V7-i6']
+ },
+ Blues:{
+  '12-Bar':['I7-I7-I7-I7-IV7-IV7-I7-I7-V7-IV7-I7-V7','I7-IV7-I7-I7-IV7-IV7-I7-I7-V7-IV7-I7-I7','I-I-I-I-IV-IV-I-I-V-IV-I-V','I7-IV7-I7-V7','I7-IV7-V7-IV7'],
+  'Minor Blues':['i7-i7-i7-i7-iv7-iv7-i7-i7-bVI7-V7-i7-V7','i7-iv7-i7-V7','i-iv-V7-i','i7-iv7-bVI7-V7','i7-bVI7-V7-i7'],
+  'Slow Blues':['I7-IV7-I7-I7-IV7-IV7-I7-VI7-ii7-V7-I7-V7','I9-IV9-I9-V9','I7-IV7-I7-#IVdim7-I7-V7','I7-IV7-iv6-I7','I7-VI7-ii7-V7'],
+  'Chicago Blues':['I7-IV7-I7-V7-IV7-I7','I7-IV7-V7-I7','I9-IV9-V9-I9','I7-bVII7-IV7-I7','I7-IV7-I7-V7#9'],
+  'Delta Blues':['I7-IV7-I7-V7','I-IV-I-V-I','I7-I7-IV7-I7-V7-I7','i7-iv7-i7-V7','I7-bVII7-I7'],
+  'Blues Rock':['I5-IV5-I5-V5','I-bIII-IV-I','I-bVII-IV-I','I5-bVII5-IV5-I5','I7#9-IV7-I7#9-V7']
+ },
+ Reggae:{
+  Roots:['I-IV','I-V-IV-V','i-iv','I-ii-IV-V','i-bVII-bVI-bVII'],
+  Dancehall:['i-bVI-bVII-i','i-iv-v-i','i-bVII','vi-IV-I-V','i-bIII-bVII-iv'],
+  Ska:['I-vi-IV-V','I-IV-V-IV','I-V-I-IV','ii-V-I','I-vi-ii-V'],
+  'Lovers Rock':['Imaj7-vi7-ii7-V7','I-iii-IV-V','IVmaj7-V-iii7-vi7','I-vi-IV-V','ii7-V7-Imaj7'],
+  Dub:['i-bVII','i7-iv7','i-bVI-bVII','i-iv-bVII-i','i7-bIIImaj7-iv7']
+ },
+ Folk:{
+  Traditional:['I-IV-I-V','I-V-I','I-IV-V-I','I-vi-IV-V','i-bVII-i-V'],
+  Americana:['I-V-vi-IV','I-IV-I-V','vi-IV-I-V','I-iii-IV-I','I-bVII-IV-I'],
+  Bluegrass:['I-IV-I-V-I','I-I-IV-I-V-I','I-V-I','I-II7-V7-I','I-IV-V7-I'],
+  Celtic:['i-bVII-i-bVII','I-bVII-IV-I','i-bVII-bVI-bVII','I-V-vi-IV','i-bIII-bVII-i'],
+  'Indie Folk':['I-iii-vi-IV','Iadd9-IV-vi-V','vi-IV-I-V','I-Vsus4-vi-IV','IV-I-V-vi']
+ },
+ Latin:{
+  Reggaeton:['i-bVI-bIII-bVII','i-bVII-bVI-bVII','vi-IV-I-V','i-iv-bVII-bIII','i-bVI-bVII-i'],
+  Salsa:['I-IV-V-IV','i-iv-V7-i','ii-V7-I','I-V7-I-V7','i-bVII-bVI-V7'],
+  Bachata:['i-iv-V7-i','vi-IV-I-V','I-V-vi-IV','i-bVII-bVI-V7','ii-V7-I-vi'],
+  Cumbia:['I-V7-I','I-IV-V7-I','i-iv-V7-i','I-IV-I-V7','i-bVII-bVI-V7'],
+  'Latin Pop':['vi-IV-I-V','I-V-vi-IV','i-bVI-bIII-bVII','I-vi-IV-V','IV-V-iii-vi']
+ },
+ Afrobeats:{
+  Afrobeats:['I-vi-IV-V','vi-IV-I-V','ii7-V7-Imaj7-vi7','IVmaj7-iii7-vi7','i7-iv7-bVIImaj7-bIIImaj7'],
+  Amapiano:['i7-iv7','i9-bVImaj7-bVII-i9','ii9-V9-Imaj9','Imaj7-vi7-ii9-V7sus4','i7-bIIImaj7-iv7-bVII7'],
+  'Afro-Fusion':['I-iii-vi-IV','vi-IV-I-V','IVmaj7-V-vi7','Imaj7-IVmaj7','i-bVI-bIII-bVII'],
+  Highlife:['I-IV-V-I','I-V-IV-V','I-IV-I-V','I-vi-IV-V','I-ii-V-I']
+ }
 };
 const SCALES={
  'Major Scale (Ionian Mode)':[0,2,4,5,7,9,11],'Natural Minor Scale (Aeolian Mode)':[0,2,3,5,7,8,10],'Dorian Mode':[0,2,3,5,7,9,10],'Phrygian Mode':[0,1,3,5,7,8,10],'Lydian Mode':[0,2,4,6,7,9,11],'Mixolydian Mode':[0,2,4,5,7,9,10],'Locrian Mode':[0,1,3,5,6,8,10],'Harmonic Minor Scale':[0,2,3,5,7,8,11],'Melodic Minor Scale':[0,2,3,5,7,9,11],'Major Pentatonic Scale':[0,2,4,7,9],'Minor Pentatonic Scale':[0,3,5,7,10],'Blues Scale':[0,3,5,6,7,10],'Major Blues Scale':[0,2,3,4,7,9],'Minor Blues Scale':[0,3,5,6,7,10],'Chromatic Scale':[0,1,2,3,4,5,6,7,8,9,10,11],'Whole-Tone Scale':[0,2,4,6,8,10],'Diminished Scale (Octatonic)':[0,2,3,5,6,8,9,11],'Altered Scale':[0,1,3,4,6,8,10],'Phrygian Dominant':[0,1,4,5,7,8,10],'Double Harmonic Major':[0,1,4,5,7,8,11],'Insen Scale':[0,1,5,7,10],'Hirajoshi Scale':[0,2,3,7,8],'Bebop Dominant':[0,2,4,5,7,9,10,11],'Bebop Major':[0,2,4,5,7,8,9,11],'Neapolitan Major':[0,1,3,5,7,9,11],'Neapolitan Minor':[0,1,3,5,7,8,11],'Hungarian Minor':[0,2,3,6,7,8,11],'Persian Scale':[0,1,4,5,6,8,11],'Hijaz Scale':[0,1,4,5,7,8,10],'Yo Scale':[0,2,5,7,9],'Kumoi Scale':[0,2,3,7,9]};

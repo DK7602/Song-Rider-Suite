@@ -149,6 +149,22 @@ async function main() {
     assert.equal(notes[0], 'B3', `G/B voicing ${notes.join(' ')}`);
   });
 
+  await test('Scale Rider has R&B and the other common genres, and every progression in every key is playable', async open => {
+    const page = await open(PHONE);
+    const audit = await page.evaluate(() => window.ScaleRider.audit());
+    assert.deepEqual(audit.problems, [], 'every progression resolves to chords Chord Rider can play');
+    await page.evaluate(() => window.ScaleRider.open());
+    const genres = await page.$$eval('[data-g]', els => els.map(e => e.dataset.g));
+    for (const g of ['R&B', 'Soul', 'Funk', 'Jazz', 'Blues', 'Reggae', 'Folk', 'Latin', 'Afrobeats', 'Pop', 'Rap', 'Worship']) assert.ok(genres.includes(g), `${g} in ${genres}`);
+    await page.click('[data-g="R&B"]');
+    assert.equal(await page.locator('#srDialogTitle').textContent(), 'R&B — Choose Style');
+    await page.click('[data-s="Neo-Soul"]');
+    await page.waitForSelector('.sr-prog');
+    await page.click('.sr-prog [data-add]');
+    await sleep(600);
+    assert.deepEqual(await cards(page), ['Dm9', 'G9', 'Cmaj9', 'Am9'], 'an R&B progression drops into the song');
+  });
+
   await test('Scale Rider plays major progressions in the relative major of a minor key', async open => {
     const page = await open();
     await page.fill('#keyInput', 'Am'); await page.dispatchEvent('#keyInput', 'input');

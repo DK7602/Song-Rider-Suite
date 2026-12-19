@@ -5,7 +5,7 @@ A songwriting studio that runs in the browser on phone, tablet and PC, and insta
 | Module | What it does | Main files |
 |---|---|---|
 | **Chord Rider Pro** | Plan a song: type chords, arrange them in lines, see piano/guitar shapes, set key/BPM, play it back, export PDF/PNG/MIDI. | `index.html`, `app.js` |
-| **Scale Rider** | Scale and progression ideas by genre (incl. Worship), applied to the song's key. | `scale-rider.js` |
+| **Scale Rider** | Scale and progression ideas by genre (incl. R&B, Jazz, Blues, Worship), applied to the song's key. | `scale-rider.js` |
 | **Beat Maker** | Drum step sequencer that plays with the song. | `beat-maker.js` |
 | **Baby DAW** | Lead, bass and vocal parts; record vocals with autotune and effects. | `parts.js`, `vocal-autotune-worklet.js` |
 | **Track Master** | Multitrack timeline to arrange chords, parts, drums and vocal clips, and export a mix. | `parts.js` |

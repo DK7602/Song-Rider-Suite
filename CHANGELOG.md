@@ -53,6 +53,16 @@
 - The sounds are served by the app itself and kept on the device after first use, so they load faster
   and work offline. The old General MIDI sounds remain as an automatic backup.
 
+### Scale Rider: R&B and nine more genres
+- **New genres**: R&B (Classic R&B, 90s R&B, Neo-Soul, Contemporary R&B, Slow Jam, Alternative R&B),
+  Soul, Funk (with Disco and Boogie), Jazz (Standards, Bebop, Modal, Bossa Nova, Smooth Jazz, Jazz Ballad,
+  Gypsy Jazz), Blues (12-Bar, Minor, Slow, Chicago, Delta, Blues Rock), Reggae (with Dancehall, Ska and
+  Dub), Folk (with Americana, Bluegrass and Celtic), Latin (Reggaeton, Salsa, Bachata, Cumbia, Latin Pop)
+  and Afrobeats (with Amapiano and Highlife).
+- **New styles**: K-Pop, Indie Pop and Synth-Pop under Pop; Indie and Pop Punk under Rock; Synthwave
+  under EDM.
+- Every progression, in every key, uses only chords Chord Rider can build and play.
+
 ### Faster opens from the widget
 - **One loading screen, not two**: when the widget opens the suite, Android has just shown the app's own
   loading screen, so the suite's logo screen is skipped. Opening the suite any other way still shows it
