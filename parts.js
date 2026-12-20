@@ -141,6 +141,7 @@
   let recordedSec=0,recordOpenedAtPerf=null; // captured seconds: closed gate spans + the open one
   let leadBarClipboard=null;
   let partsUpdatedAt=0, partsFingerprint='';
+  let voxMoveArmedKey=null,voxMoveArmCleanup=null,voxDaw=null; // Move Track / Drag to DAW (v3.4.67)
   let voxBoxOpen=false,voxRangeMode=false,voxRangeSelection=null,voxSelected=null,voxSelections=[],voxInstrumentSelection=null,voxInstrumentSelections=[],voxInstrumentTrackFocus=null,voxTargetPartId=null,voxClipboard=null,voxPlayheadBeat=0,voxRenderToken=0,voxAutoScroll=true,voxShowInstrumentals=false,voxOpenedFromVocal=false,voxToolMode='playhead',voxUndoStack=[],voxRedoStack=[],voxInspectorManualOverride=null;
   // v3.3.36 — persists across Track Master rerenders so Android's synthesized dblclick/click
   // cannot create or refocus a second phantom event after a touch double-tap.
@@ -2974,14 +2975,15 @@
   // locked screen) over the song range between the start and end markers, with
   // the same note, clip and FX scheduling and gain staging as playback.
   // wav:false returns the rendered AudioBuffer instead of a WAV; maxSec>0 returns null for a longer song.
-  async function renderAudioMix(selected,withDrums,onProgress=()=>{},{wav:makeWav=true,maxSec=0}={}){
+  async function renderAudioMix(selected,withDrums,onProgress=()=>{},{wav:makeWav=true,maxSec=0,stem=false}={}){
     const OfflineCtx=window.OfflineAudioContext||window.webkitOfflineAudioContext;
     if(!OfflineCtx)throw new Error('Audio export is not supported in this browser.');
     ensureLegacyDrumEvent();
-    const beat=withDrums?window.CRPBeatMaker?.getBeat?.()||null:null,beatSec=60/songBpm(),start=effectiveSongStartBeat();
+    const beat=withDrums?window.CRPBeatMaker?.getBeat?.()||null:null,beatSec=60/songBpm(),start=stem?0:effectiveSongStartBeat();
     const drumEnd=!beat?0:drumEvents.length?Math.max(...drumEvents.map(e=>(Number(e.startBeat)||0)+(Number(e.durationBeats)||0))):drumPatternBeats(beat);
     const natural=Math.max(0,drumEnd,...selected.map(p=>p.type==='vocal'?vocalDurationBeats(p):partDurationBeats(p)));
-    const end=effectiveSongEndBeats(natural),customEnd=Number.isFinite(Number(songEndBeat))&&Number(songEndBeat)>start+.03;
+    // stem (Drag to DAW): from song beat 0 to the last chosen clip, ignoring the start/end markers.
+    const end=stem?Math.max(.05,natural):effectiveSongEndBeats(natural),customEnd=!stem&&Number.isFinite(Number(songEndBeat))&&Number(songEndBeat)>start+.03;
     const songSec=Math.max(.05,(end-start)*beatSec),tailSec=customEnd?.08:1.8,sampleRate=AUDIO_EXPORT_SAMPLE_RATE;
     if(maxSec>0&&songSec>maxSec)return null;
     const ctx=new OfflineCtx(2,Math.ceil((songSec+tailSec)*sampleRate),sampleRate);
@@ -3228,7 +3230,7 @@
   function renderVoxSelectionClasses(){
     document.querySelectorAll('.vox-event').forEach(el=>el.classList.toggle('is-selected',voxIsSelected(el.dataset.voxPartId,el.dataset.voxEventId)));
     document.querySelectorAll('.vox-instrument-event').forEach(el=>el.classList.toggle('is-selected',voxInstrumentIsSelected(el.dataset.voxKey)));
-    updateVoxSelectAllUi();
+    updateVoxSelectAllUi();updateVoxDawBar();
   }
   function voxEventBounds(e){const start=Math.max(0,Number(e?.startBeat)||0),dur=Math.max(.001,voxEventDurationBeats(e));return {start,end:start+dur,dur};}
   // v3.3.55 — Cubase-style Range Select for every Track Master lane.
@@ -3489,17 +3491,180 @@
     const host=$('voxTracks');if(!host)return;const order=[...host.querySelectorAll(':scope > .vox-track-row[data-vox-track-key]')].map(r=>r.dataset.voxTrackKey).filter(k=>k!=='drum-map');writeVoxTrackOrder(order);
     const rank=new Map(order.filter(k=>String(k).startsWith('part:')).map((k,i)=>[String(k).slice(5),i]));parts.sort((a,b)=>(rank.get(String(a.id))??1e6)-(rank.get(String(b.id))??1e6));markPartsDirty();renderParts();core.scheduleAutoSave();core.flushAutoSaveNow?.();
   }
+  // v3.4.67 — a long press on a track title opens its menu (it no longer drags).
+  // Reordering is the menu's Move Track: the title box lights up and then drags.
+  function voxTrackRowInfo(row){
+    const key=String(row?.dataset?.voxTrackKey||'');if(key==='drum-map')return {kind:'drum',key,name:'Drums',part:null};
+    const part=parts.find(p=>`part:${p.id}`===key);return part?{kind:part.type,key,name:part.name,part}:null;
+  }
   function wireVoxTrackLongPress(label,row){
-    if(!label||!row||label.dataset.reorderWired)return;label.dataset.reorderWired='1';label.classList.add('vox-track-reorder-handle');
+    if(!label||!row||label.dataset.reorderWired)return;label.dataset.reorderWired='1';label.classList.add('vox-track-press-target');
+    let openedAt=0;
+    const open=(x,y)=>{const info=voxTrackRowInfo(row);if(!info)return;openedAt=performance.now();if(label.contains(document.activeElement))document.activeElement.blur?.();openVoxTrackContextMenu(info.part,label,x,y,{drums:info.kind==='drum'});};
+    label.addEventListener('contextmenu',e=>{if(e.target.closest('select,input[type="range"]'))return;e.preventDefault();if(performance.now()-openedAt<900)return;open(e.clientX,e.clientY);});
+    // Capture phase: the title's checkbox and name box stop their own pointerdowns.
     label.addEventListener('pointerdown',e=>{
-      if(e.target.closest('button,select,input,label'))return;if(e.button!==undefined&&e.button!==0)return;
-      const pid=e.pointerId,startY=e.clientY,host=row.parentElement;let active=false,moved=false,lastY=startY;
-      const cleanup=()=>{window.removeEventListener('pointermove',move,true);window.removeEventListener('pointerup',up,true);window.removeEventListener('pointercancel',up,true);document.body.classList.remove('vox-track-reordering');};
-      const timer=setTimeout(()=>{active=true;row.classList.add('is-reordering');document.body.classList.add('vox-track-reordering');try{label.setPointerCapture(pid)}catch{};if(navigator.vibrate)try{navigator.vibrate(18)}catch{};voxStatus('Track reorder — drag up or down, then release.');},360);
-      const move=ev=>{if(ev.pointerId!==pid)return;lastY=ev.clientY;if(Math.abs(lastY-startY)>5)moved=true;if(!active)return;ev.preventDefault();const rows=[...host.querySelectorAll(':scope > .vox-track-row[data-vox-track-key]')].filter(r=>r!==row&&r.dataset.voxTrackKey!=='drum-map');let before=null;for(const candidate of rows){const r=candidate.getBoundingClientRect();if(lastY<r.top+r.height/2){before=candidate;break;}}if(before){if(row.nextElementSibling!==before)host.insertBefore(row,before);}else{const drum=host.querySelector(':scope > .vox-track-row[data-vox-track-key="drum-map"]');drum?host.insertBefore(row,drum):host.appendChild(row);}};
-      const up=ev=>{if(ev.pointerId!==pid)return;clearTimeout(timer);cleanup();if(active){try{label.releasePointerCapture(pid)}catch{};row.classList.remove('is-reordering');persistCurrentVoxTrackOrder();voxStatus('Track order updated.');}};
-      window.addEventListener('pointermove',move,{passive:false,capture:true});window.addEventListener('pointerup',up,true);window.addEventListener('pointercancel',up,true);
-    });
+      if(row.classList.contains('is-move-armed')&&!e.target.closest('button,select,input[type="range"]')){beginVoxTrackMoveDrag(e,label,row);return;}
+      if(e.target.closest('button,select,input[type="range"],input[type="checkbox"]'))return;if(e.button!==undefined&&e.button!==0)return;
+      const pid=e.pointerId,sx=e.clientX,sy=e.clientY;
+      const stop=()=>{clearTimeout(timer);window.removeEventListener('pointermove',mv,true);window.removeEventListener('pointerup',stop,true);window.removeEventListener('pointercancel',stop,true);};
+      const mv=ev=>{if(ev.pointerId===pid&&Math.hypot(ev.clientX-sx,ev.clientY-sy)>8)stop();};
+      const timer=setTimeout(()=>{stop();if(navigator.vibrate)try{navigator.vibrate(15)}catch{};open(sx+4,sy+4);
+        // The finger lifting after a long press must not also tap the title or the menu.
+        const swallow=c=>{document.removeEventListener('click',swallow,true);if(performance.now()-openedAt<900){c.preventDefault();c.stopPropagation();}};document.addEventListener('click',swallow,true);},480);
+      window.addEventListener('pointermove',mv,true);window.addEventListener('pointerup',stop,true);window.addEventListener('pointercancel',stop,true);
+    },true);
+  }
+  function syncVoxMoveArmed(){
+    document.querySelectorAll('#voxTracks > .vox-track-row[data-vox-track-key]').forEach(r=>r.classList.toggle('is-move-armed',!!voxMoveArmedKey&&r.dataset.voxTrackKey===voxMoveArmedKey));
+    if(voxMoveArmedKey&&!document.querySelector('#voxTracks > .vox-track-row.is-move-armed'))disarmVoxTrackMove();
+  }
+  function disarmVoxTrackMove({quiet=true}={}){
+    voxMoveArmCleanup?.();voxMoveArmCleanup=null;const was=voxMoveArmedKey;voxMoveArmedKey=null;
+    document.querySelectorAll('#voxTracks > .vox-track-row.is-move-armed').forEach(r=>r.classList.remove('is-move-armed'));
+    if(was&&!quiet)voxStatus('Move Track cancelled.');
+  }
+  function armVoxTrackMove(part){
+    if(!part)return;closeVoxTrackContextMenu();disarmVoxTrackMove();voxMoveArmedKey=`part:${part.id}`;syncVoxMoveArmed();
+    const row=document.querySelector(`#voxTracks > .vox-track-row[data-vox-track-key="${CSS.escape(voxMoveArmedKey)}"]`);
+    row?.querySelector('.vox-track-label')?.scrollIntoView?.({block:'nearest'});
+    voxStatus(`Move Track — drag the highlighted ${part.name||'track'} title up or down and let go. Tap anywhere else to cancel.`);
+    const outside=e=>{if(e.target.closest?.('.vox-track-row.is-move-armed .vox-track-label'))return;disarmVoxTrackMove({quiet:false});};
+    const key=e=>{if(e.key==='Escape')disarmVoxTrackMove({quiet:false});};
+    setTimeout(()=>{if(!voxMoveArmedKey)return;document.addEventListener('pointerdown',outside,true);document.addEventListener('keydown',key,true);},0);
+    voxMoveArmCleanup=()=>{document.removeEventListener('pointerdown',outside,true);document.removeEventListener('keydown',key,true);};
+  }
+  function beginVoxTrackMoveDrag(e,label,row){
+    e.preventDefault();e.stopPropagation();const pid=e.pointerId,host=row.parentElement,scroller=$('voxTimelineScroller');if(!host)return;
+    const vocal=row.dataset.voxKind==='vocal',sameGroup=r=>r!==row&&r.dataset.voxTrackKey!=='drum-map'&&(r.dataset.voxKind==='vocal')===vocal;
+    let lastY=e.clientY,raf=0,moved=false;row.classList.add('is-reordering');document.body.classList.add('vox-track-reordering');try{label.setPointerCapture(pid)}catch{};
+    const place=()=>{
+      const rows=[...host.querySelectorAll(':scope > .vox-track-row[data-vox-track-key]')].filter(sameGroup);if(!rows.length)return;
+      let before=null;for(const c of rows){const r=c.getBoundingClientRect();if(lastY<r.top+r.height/2){before=c;break;}}
+      const target=before||rows[rows.length-1].nextElementSibling;if(target===row||(target?row.nextElementSibling===target:host.lastElementChild===row))return;
+      if(target)host.insertBefore(row,target);else host.appendChild(row);moved=true;
+    };
+    // Near the top or bottom edge the timeline scrolls so far-away tracks can be reached.
+    const edge=()=>{raf=0;if(!scroller)return;const r=scroller.getBoundingClientRect(),top=r.top+($('voxRuler')?.offsetHeight||46),zone=44;let d=0;if(lastY<top+zone)d=-Math.ceil((top+zone-lastY)/5);else if(lastY>r.bottom-zone)d=Math.ceil((lastY-(r.bottom-zone))/5);if(d){const before=scroller.scrollTop;scroller.scrollTop+=d;if(scroller.scrollTop!==before)place();raf=requestAnimationFrame(edge);}};
+    const move=ev=>{if(ev.pointerId!==pid)return;ev.preventDefault();lastY=ev.clientY;place();if(!raf)raf=requestAnimationFrame(edge);};
+    const up=ev=>{if(ev.pointerId!==pid)return;window.removeEventListener('pointermove',move,true);window.removeEventListener('pointerup',up,true);window.removeEventListener('pointercancel',up,true);if(raf)cancelAnimationFrame(raf);try{label.releasePointerCapture(pid)}catch{};row.classList.remove('is-reordering');document.body.classList.remove('vox-track-reordering');
+      if(!moved){voxStatus('Move Track — drag the highlighted title up or down. Tap anywhere else to cancel.');return;}
+      disarmVoxTrackMove();persistCurrentVoxTrackOrder();voxStatus('Track order updated.');};
+    // A drag that started on the title's checkbox must not also switch the track off.
+    const t0=performance.now(),swallow=c=>{if(performance.now()-t0>4000){document.removeEventListener('click',swallow,true);return;}if(c.target.closest?.('.vox-track-label')===label){c.preventDefault();c.stopPropagation();document.removeEventListener('click',swallow,true);}};document.addEventListener('click',swallow,true);setTimeout(()=>document.removeEventListener('click',swallow,true),4000);
+    window.addEventListener('pointermove',move,{passive:false,capture:true});window.addEventListener('pointerup',up,true);window.addEventListener('pointercancel',up,true);
+  }
+  // v3.4.67 — Drag to DAW: the chosen events of one track as a file a DAW takes —
+  // Standard MIDI for Chord/Note, Lead/Bass and Drums, a WAV for vocals. Each
+  // file starts at bar 1 of the song, so dropped at bar 1 it lines up.
+  const DAW_DRUM_NOTES={kick1:36,kick2:36,kick3:35,snare1:38,snare2:38,snare3:40,snare4:38,snare5:40,chh:42,ohh:46,tomHi:50,tomMid:47,tomLow:45,clap:39,rim:37,shaker:82,tamb:54,cowbell:56,conga:64};
+  function voxDawFormat(kind){return kind==='vocal'?'WAV audio':'MIDI';}
+  function closeVoxDawChooser(){document.getElementById('voxDawChooser')?.remove();}
+  function openVoxDawChooser(info){
+    closeVoxDawChooser();const box=document.createElement('div');box.id='voxDawChooser';box.className='studio-export-modal vox-daw-chooser';
+    const what=info.kind==='vocal'?'an audio file (WAV) for an audio track':'a MIDI file for a MIDI / instrument track';
+    box.innerHTML=`<div class="studio-export-backdrop"></div><div class="studio-export-card" role="dialog" aria-label="Drag to DAW"><h2>Drag ${escapeHtml(info.name)} to DAW</h2><p class="subtle">${escapeHtml(info.name)} becomes ${what}, starting at bar 1 of the song. Which events?</p><div class="studio-export-actions vox-daw-choice"><button type="button" data-daw-choice="cancel">Cancel</button><button type="button" data-daw-choice="select">Select</button><button type="button" class="accent" data-daw-choice="all">All</button></div></div>`;
+    document.body.appendChild(box);
+    box.querySelector('.studio-export-backdrop').onclick=closeVoxDawChooser;
+    box.querySelectorAll('[data-daw-choice]').forEach(b=>b.onclick=()=>{const c=b.dataset.dawChoice;closeVoxDawChooser();if(c!=='cancel')startVoxDaw(info,c==='all');});
+  }
+  function liveVoxDawInfo(){
+    if(!voxDaw)return null;const info=voxDaw.info;if(info.kind==='drum')return info;
+    const part=parts.find(p=>String(p.id)===String(info.part?.id));return part?{...info,part,name:part.name}:null;
+  }
+  function startVoxDaw(info,all){
+    disarmVoxTrackMove();closeVoxDaw();voxRangeMode=false;voxRangeSelection=null;
+    if(voxToolMode!=='multi'){voxToolMode='multi';try{localStorage.setItem(VOX_TOOL_KEY,'multi')}catch{}}
+    voxSelections=[];voxSelected=null;voxInstrumentSelections=[];voxInstrumentSelection=null;
+    if(info.kind==='vocal'){voxTargetPartId=info.part.id;voxInstrumentTrackFocus=null;}else voxInstrumentTrackFocus={kind:info.kind,name:info.name,key:info.key,explicitTarget:true};
+    voxDaw={info,sig:'',url:null,blob:null,fileName:'',count:0,busy:false,token:0};
+    renderVoxBox();
+    if(all)setVoxSelectAllForFocusedTrack(true);
+    updateVoxDawBar();
+    voxStatus(all?`All of ${info.name} is ready — drag the file chip into your DAW, or Save it.`:`Tap the ${info.name} events you want, then drag the file chip into your DAW.`);
+  }
+  function closeVoxDaw(){
+    if(!voxDaw){document.getElementById('voxDawBar')?.remove();return;}
+    const url=voxDaw.url;voxDaw=null;if(url)setTimeout(()=>URL.revokeObjectURL(url),60000);document.getElementById('voxDawBar')?.remove();
+  }
+  function voxDawSelectedItems(info){
+    return allSelectionsForFocusedTrack(info).filter(item=>item.family==='vocal'?voxIsSelected(item.part.id,item.event.id):voxInstrumentIsSelected(item.sel.key));
+  }
+  function dawMidiBytes(notes,name){
+    const ppq=480,tempo=Math.round(60000000/songBpm()),title=new TextEncoder().encode(String(name||'Track').slice(0,60));
+    const ev=[0,0xff,0x03,...vlq(title.length),...title,0,0xff,0x51,3,(tempo>>16)&255,(tempo>>8)&255,tempo&255,0,0xff,0x58,4,4,2,24,8];
+    notes.sort((a,b)=>a.t-b.t||a.on-b.on);let last=0;
+    for(const e of notes){ev.push(...vlq(e.t-last),e.on?0x90:0x80,e.note&127,e.on?Math.max(1,Math.min(127,e.vel||96)):0);last=e.t;}
+    ev.push(0,0xff,0x2f,0);const tr=new Uint8Array(ev);
+    return concatBytes([new Uint8Array([77,84,104,100,0,0,0,6,0,0,0,1,ppq>>8,ppq&255]),new Uint8Array([77,84,114,107,(tr.length>>>24)&255,(tr.length>>>16)&255,(tr.length>>>8)&255,tr.length&255]),tr]);
+  }
+  // MIDI notes (ticks at 480 per beat from song beat 0) for the chosen events.
+  function voxDawMidiNotes(info,items){
+    const ppq=480,E=[],note=(beat,durBeats,n,vel)=>{const t=Math.max(0,Math.round(beat*ppq));E.push({t,on:1,note:n,vel},{t:t+Math.max(30,Math.round(durBeats*ppq)),on:0,note:n});};
+    if(info.kind==='chord'){for(const {sel} of items){const card=sel.card;if(!card||card.voxBlank===true)continue;for(const n of core.notesFor(card,info.part.data)||[])note(sel.startBeat,sel.dur*.98,midiNum(n),96);}}
+    else if(info.kind==='lead'){const p=info.part,bass=core.isBassSound?.(p.sound)||p.sound==='electric_bass_finger';for(const {sel} of items){const x=sel.event;if(!x||x.voxBlank===true)continue;const n=Math.max(0,Math.min(127,x.midi+(p.octave||0)*12+(bass?-12:0))),drawn=leadEventDurationBeats(p,x),dur=(p.sustain&&drawn<=4/p.resolution)?Math.max(1,drawn):drawn;note(leadEventStartBeat(p,x),dur*.98,n,96);}}
+    else if(info.kind==='drum'){
+      const master=window.CRPBeatMaker?.getBeat?.()||blankDrumPattern();
+      for(const {sel} of items){const ev=sel.event;if(!ev)continue;const pat=ev.pattern||master,evStart=Math.max(0,Number(ev.startBeat)||0),evDur=Math.max(0,Number(ev.durationBeats)||0),patternSteps=Math.max(64,Math.max(1,Number(pat.bars)||1)*64),rate=drumFeelRate(pat),vel=Math.round(70+50*Math.max(0,Math.min(1,Number(pat.gain)||.8)));
+        for(let abs=Math.ceil(evStart*16-1e-6);abs<(evStart+evDur)*16-1e-6;abs++){const songBeat=abs/16,raw=Math.round((songBeat-evStart+(Number(ev.patternOffsetBeats)||0))*16);
+          for(const [q,frac] of drumPatternStepsIn(raw,rate)){const local=((q%patternSteps)+patternSteps)%patternSteps,bar=Math.floor(local/64),step=local%64;for(const [id,bars] of Object.entries(pat.tracks||{}))if(bars?.[bar]?.includes?.(step))note(songBeat+frac/16,.125,DAW_DRUM_NOTES[id]||37,vel);}}}
+    }
+    return E;
+  }
+  async function voxDawVocalWav(part,events){
+    const stem={...part,voxEvents:events,repeat:false};
+    const {wav}=await renderAudioMix([stem],false,()=>{},{stem:true});return wav;
+  }
+  function voxDawFileName(info){return `${safeFileName(core.projectName)}-${safeFileName(info.name)}.${info.kind==='vocal'?'wav':'mid'}`;}
+  function setVoxDawFile(blob,info,count,detail){
+    if(!voxDaw)return;if(voxDaw.url)URL.revokeObjectURL(voxDaw.url);
+    voxDaw.blob=blob;voxDaw.url=blob?URL.createObjectURL(blob):null;voxDaw.fileName=voxDawFileName(info);voxDaw.count=count;voxDaw.detail=detail||'';voxDaw.busy=false;paintVoxDawBar();
+  }
+  function updateVoxDawBar(){
+    if(!voxDaw)return;if(!voxBoxOpen){closeVoxDaw();return;}
+    const info=liveVoxDawInfo();if(!info){closeVoxDaw();return;}voxDaw.info=info;
+    const items=voxDawSelectedItems(info);
+    if(info.kind==='vocal'){
+      const events=items.map(i=>i.event),sig=JSON.stringify([songBpm(),info.part.volume,events]);
+      if(sig===voxDaw.sig){paintVoxDawBar();return;}voxDaw.sig=sig;
+      if(!events.length){setVoxDawFile(null,info,0);return;}
+      const token=++voxDaw.token;voxDaw.busy=true;voxDaw.count=events.length;paintVoxDawBar();
+      clearTimeout(voxDaw.timer);voxDaw.timer=setTimeout(async()=>{
+        try{const wav=await voxDawVocalWav(info.part,events);if(voxDaw&&voxDaw.token===token)setVoxDawFile(wav,info,events.length);}
+        catch(e){console.error('Drag to DAW render failed',e);if(voxDaw&&voxDaw.token===token){voxDaw.busy=false;voxDaw.sig='';voxStatus(e.message||'Could not prepare the vocal audio.');paintVoxDawBar();}}
+      },250);
+      return;
+    }
+    const notes=voxDawMidiNotes(info,items),sig=JSON.stringify([songBpm(),info.name,notes]);
+    if(sig===voxDaw.sig&&voxDaw.count===items.length){paintVoxDawBar();return;}voxDaw.sig=sig;
+    const hits=notes.length/2;
+    setVoxDawFile(items.length&&notes.length?new Blob([dawMidiBytes(notes,info.name)],{type:'audio/midi'}):null,info,items.length,info.kind==='drum'?`${hits} hit${hits===1?'':'s'}`:info.kind==='chord'?`${hits} note${hits===1?'':'s'}`:'');
+  }
+  function paintVoxDawBar(){
+    if(!voxDaw)return;let bar=$('voxDawBar');
+    if(!bar){
+      bar=document.createElement('div');bar.id='voxDawBar';bar.className='vox-daw-bar';bar.setAttribute('role','region');bar.setAttribute('aria-label','Drag to DAW');
+      bar.innerHTML=`<div class="vox-daw-info"><strong></strong><span></span></div><div class="vox-daw-actions"><div class="vox-daw-chip" draggable="true" role="button" tabindex="0"></div><button type="button" class="vox-daw-save">Save</button><button type="button" class="vox-daw-share" hidden>Share</button><button type="button" class="vox-daw-close" aria-label="Close Drag to DAW">✕</button></div>`;
+      document.body.appendChild(bar);
+      const chip=bar.querySelector('.vox-daw-chip');
+      chip.addEventListener('dragstart',e=>{if(!voxDaw?.url){e.preventDefault();return;}const mime=voxDaw.info.kind==='vocal'?'audio/wav':'audio/midi';e.dataTransfer.effectAllowed='copy';e.dataTransfer.setData('DownloadURL',`${mime}:${voxDaw.fileName}:${voxDaw.url}`);bar.classList.add('is-dragging');});
+      chip.addEventListener('dragend',()=>{bar.classList.remove('is-dragging');if(voxDaw?.url)voxStatus(`${voxDaw.fileName} dragged out — it starts at bar 1, so drop it at bar 1 of your DAW project.`);});
+      chip.addEventListener('click',()=>saveVoxDawFile());chip.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();saveVoxDawFile();}});
+      bar.querySelector('.vox-daw-save').onclick=()=>saveVoxDawFile();
+      bar.querySelector('.vox-daw-share').onclick=()=>saveVoxDawFile({share:true});
+      bar.querySelector('.vox-daw-close').onclick=()=>{closeVoxDaw();voxStatus('Drag to DAW closed.');};
+    }
+    const info=voxDaw.info,ready=!!voxDaw.url&&!voxDaw.busy,count=voxDaw.count;
+    bar.querySelector('.vox-daw-info strong').textContent=`Drag to DAW · ${info.name}`;
+    bar.querySelector('.vox-daw-info span').textContent=voxDaw.busy?`Preparing ${count} event${count===1?'':'s'}…`:count?`${count} event${count===1?'':'s'}${voxDaw.detail?` · ${voxDaw.detail}`:''} · ${voxDawFormat(info.kind)} from bar 1`:`Tap ${info.name} events to choose them`;
+    const chip=bar.querySelector('.vox-daw-chip');chip.textContent=voxDaw.busy?'Preparing…':ready?`⇱ ${voxDaw.fileName}`:'No events chosen';chip.classList.toggle('is-ready',ready);chip.setAttribute('draggable',String(ready));chip.title=ready?'Drag this into your DAW (computer), or tap to save the file':'Choose events first';
+    bar.querySelector('.vox-daw-save').disabled=!ready;
+    const share=bar.querySelector('.vox-daw-share');let canShare=false;try{canShare=ready&&!!navigator.canShare?.({files:[new File([voxDaw.blob],voxDaw.fileName,{type:voxDaw.blob.type})]});}catch{}share.hidden=!canShare;share.disabled=!ready;
+  }
+  async function saveVoxDawFile({share=false}={}){
+    if(!voxDaw?.url||voxDaw.busy)return;const {blob,fileName,url}=voxDaw;
+    if(share){try{await navigator.share({files:[new File([blob],fileName,{type:blob.type})],title:fileName});voxStatus(`${fileName} shared.`);return;}catch(e){if(e?.name==='AbortError')return;}}
+    const a=document.createElement('a');a.href=url;a.download=fileName;document.body.appendChild(a);a.click();a.remove();voxStatus(`${fileName} saved — import it at bar 1 of your DAW project.`);
   }
   function syncVoxTrackFocusClasses(){
     const instrumentKey=String(voxInstrumentTrackFocus?.key||'');
@@ -3798,7 +3963,7 @@
     const drumRange={kind:'drum',trackKey:'drum-map',name:'Drums'};
     const lane=document.createElement('div');lane.className='vox-track-lane vox-instrument-lane vox-drum-region-lane';lane.dataset.voxKind='drum';lane.onpointerdown=e=>{if(voxRangeMode&&e.target===lane)beginVoxRangePointer(e,drumRange,lane);};lane.onclick=e=>{if(e.target!==lane)return;if(voxRangeMode){e.preventDefault();e.stopPropagation();return;}if(recentVoxLaneAdd({id:'drum-map'},e)){e.preventDefault();e.stopPropagation();return;}focusVoxInstrumentTrack('drum','Drums','drum-map',{announce:true});placeVoxCursorFromEvent(e,lane);/* Empty drum-lane creation is double-click/double-tap only. */};wireDrumLaneDoubleAdd(lane,clickBeat);
     for(const event of drumEvents){const key=`drum:${event.id}`,sel={kind:'drum',key,event,startBeat:event.startBeat,dur:event.durationBeats,name:'Drums'},ev=document.createElement('div');ev.className='vox-instrument-event vox-drum-event'+(voxInstrumentIsSelected(key)?' is-selected':'')+(event.fx?' has-fx':'');ev.dataset.voxKey=key;ev.style.left=`${event.startBeat*ppb}px`;ev.style.width=`${Math.max(34,event.durationBeats*ppb)}px`;const hits=drumPatternHitCount(event.pattern),bars=Math.max(1,Number(event.pattern?.bars)||1);ev.innerHTML=`<strong>Drums</strong><span>${event.durationBeats.toFixed(2)}b • ${bars}-bar pattern • ${hits} hits</span>`;ev.title='Drag to move • drag either edge to resize • Split • double-tap to edit pattern';ev.__voxSelection=sel;ev.onclick=e=>{if(voxRangeMode){e.preventDefault();e.stopPropagation();return;}instrumentClickSelection(sel,ev,e);};ev.ondblclick=e=>{if(voxRangeMode)return;e.preventDefault();e.stopPropagation();openDrumEventEditor(sel);};ev.onpointerdown=e=>{if(voxRangeMode){beginVoxRangePointer(e,drumRange,lane);return;}if(e.target.classList.contains('vox-inst-handle'))return;beginVoxInstrumentPointerEdit(e,sel,ev,'move');};appendInstrumentHandles(ev,sel);lane.appendChild(ev);}
-    updateVoxRangeOverlay(drumRange,lane);row.append(label,lane);tracks.appendChild(row);
+    updateVoxRangeOverlay(drumRange,lane);row.append(label,lane);tracks.appendChild(row);wireVoxTrackLongPress(label,row);
   }
 
   function instrumentClickSelection(sel,evEl,e){
@@ -3910,7 +4075,7 @@
     closeVoxTrackContextMenu();if(!part||!['chord','lead'].includes(part.type))return;const modal=ensureVoxEditTrackDialog(),mode=modal.querySelector('#voxEditTrackMode'),inst=modal.querySelector('#voxEditTrackInstrument'),sound=modal.querySelector('#voxEditTrackSound');modal._part=part;modal.hidden=false;
     const chord=part.type==='chord';mode.disabled=!chord;mode.value=chord?(part.data?.mode==='note'?'note':'chord'):'note';modal.querySelector('.vox-edit-track-mode-row').classList.toggle('is-note-only',!chord);inst.value=chord?(part.data?.instrument||'piano'):(part.instrument||'piano');modal._fill?.();const wanted=chord?part.data?.sound:part.sound;if(wanted&&[...sound.options].some(o=>o.value===wanted))sound.value=wanted;requestAnimationFrame(()=>inst.focus());
   }
-  function openVoxTrackContextMenu(part,label,x,y,{drums=false}={}){closeVoxTrackContextMenu();const menu=document.createElement('div');menu.id='voxTrackContextMenu';menu.className='vox-track-context-menu';const add=(txt,fn,cls='')=>{const b=document.createElement('button');b.type='button';b.textContent=txt;if(cls)b.className=cls;b.onclick=e=>{e.stopPropagation();fn();};menu.appendChild(b);};if(part&&['chord','lead'].includes(part.type))add('Edit This Track',()=>openVoxEditTrackDialog(part));if(part)add('Duplicate Track',()=>duplicateVoxTrack(part));add('Add Chord / Note Track',()=>openVoxAddTrackDialog('chord'));add('Add Lead / Bass Track',()=>openVoxAddTrackDialog('lead'));add('Add Vocal Track',()=>openVoxAddTrackDialog('vocal'));if(part)add('Delete Track',()=>deleteVoxTrack(part),'danger');document.body.appendChild(menu);const r=menu.getBoundingClientRect(),left=Math.max(6,Math.min(window.innerWidth-r.width-6,Number(x)||label.getBoundingClientRect().right)),top=Math.max(6,Math.min(window.innerHeight-r.height-6,Number(y)||label.getBoundingClientRect().top));menu.style.left=`${left}px`;menu.style.top=`${top}px`;const outside=e=>{if(menu.contains(e.target))return;document.removeEventListener('pointerdown',outside,true);closeVoxTrackContextMenu();};setTimeout(()=>document.addEventListener('pointerdown',outside,true),0);}
+  function openVoxTrackContextMenu(part,label,x,y,{drums=false}={}){closeVoxTrackContextMenu();const menu=document.createElement('div');menu.id='voxTrackContextMenu';menu.className='vox-track-context-menu';const add=(txt,fn,cls='')=>{const b=document.createElement('button');b.type='button';b.textContent=txt;if(cls)b.className=cls;b.onclick=e=>{e.stopPropagation();fn();};menu.appendChild(b);};if(part&&['chord','lead'].includes(part.type))add('Edit This Track',()=>openVoxEditTrackDialog(part));if(part)add('Move Track',()=>armVoxTrackMove(part));const dawInfo=drums?{kind:'drum',key:'drum-map',name:'Drums',part:null}:part&&['chord','lead','vocal'].includes(part.type)?{kind:part.type,key:`part:${part.id}`,name:part.name,part}:null;if(dawInfo)add('Drag to DAW',()=>{closeVoxTrackContextMenu();openVoxDawChooser(dawInfo);});if(part)add('Duplicate Track',()=>duplicateVoxTrack(part));add('Add Chord / Note Track',()=>openVoxAddTrackDialog('chord'));add('Add Lead / Bass Track',()=>openVoxAddTrackDialog('lead'));add('Add Vocal Track',()=>openVoxAddTrackDialog('vocal'));if(part)add('Delete Track',()=>deleteVoxTrack(part),'danger');document.body.appendChild(menu);const r=menu.getBoundingClientRect(),left=Math.max(6,Math.min(window.innerWidth-r.width-6,Number(x)||label.getBoundingClientRect().right)),top=Math.max(6,Math.min(window.innerHeight-r.height-6,Number(y)||label.getBoundingClientRect().top));menu.style.left=`${left}px`;menu.style.top=`${top}px`;const outside=e=>{if(menu.contains(e.target))return;document.removeEventListener('pointerdown',outside,true);closeVoxTrackContextMenu();};setTimeout(()=>document.addEventListener('pointerdown',outside,true),0);}
 
   function appendInstrumentHandles(ev,sel){
     if(!['lead','chord','drum'].includes(sel.kind))return;const lh=document.createElement('span'),rh=document.createElement('span');lh.className='vox-inst-handle left';rh.className='vox-inst-handle right';lh.title='Drag start edge';rh.title='Drag end edge';lh.onpointerdown=e=>{if(voxRangeMode)return;beginVoxInstrumentPointerEdit(e,sel,ev,'trim-left');};rh.onpointerdown=e=>{if(voxRangeMode)return;beginVoxInstrumentPointerEdit(e,sel,ev,'trim-right');};ev.append(lh,rh);
@@ -4013,13 +4178,13 @@
     if(!voxShowInstrumentals)return;
     for(const part of parts.filter(p=>p.type==='chord')){
       const items=chordFlatItems(part);const row=document.createElement('div');row.className='vox-track-row vox-instrument-track';row.style.width=`${width}px`;row.dataset.voxKind='chord';row.dataset.voxPartId=part.id;row.dataset.voxTrackKey=voxTrackTokenForPart(part);row.classList.toggle('is-instrument-focus',voxInstrumentTrackFocus?.key===voxTrackTokenForPart(part));
-      const mode=part.data?.mode==='note'?'Note':'Chord';const label=makeVoxTrackLabel({name:part.name,meta:`${mode} • ${items.length} events${fxBadge(partTrackFxSettings(part))}`,checked:part.enabled,onChecked:on=>{voxCheckpoint();part.enabled=on;persistVoxEdits();renderParts();renderVoxBox();},kind:'chord',part});label.onclick=e=>{if(e.target.closest('input,label,button'))return;focusVoxInstrumentTrack('chord',part.name,`part:${part.id}`,{announce:true});};label.querySelector('strong')?.addEventListener('click',e=>{e.preventDefault();e.stopPropagation();focusVoxInstrumentTrack('chord',part.name,`part:${part.id}`,{announce:true});});label.oncontextmenu=e=>{e.preventDefault();openVoxTrackContextMenu(part,label,e.clientX,e.clientY);};
+      const mode=part.data?.mode==='note'?'Note':'Chord';const label=makeVoxTrackLabel({name:part.name,meta:`${mode} • ${items.length} events${fxBadge(partTrackFxSettings(part))}`,checked:part.enabled,onChecked:on=>{voxCheckpoint();part.enabled=on;persistVoxEdits();renderParts();renderVoxBox();},kind:'chord',part});label.onclick=e=>{if(e.target.closest('input,label,button'))return;focusVoxInstrumentTrack('chord',part.name,`part:${part.id}`,{announce:true});};label.querySelector('strong')?.addEventListener('click',e=>{e.preventDefault();e.stopPropagation();focusVoxInstrumentTrack('chord',part.name,`part:${part.id}`,{announce:true});});
       const lane=document.createElement('div');lane.className='vox-track-lane vox-instrument-lane';lane.dataset.voxKind='chord';lane.dataset.voxPartId=part.id;lane.onpointerdown=e=>{if(voxRangeMode&&e.target===lane)beginVoxRangePointer(e,part,lane);};lane.onclick=e=>{if(e.target!==lane)return;if(voxRangeMode){e.preventDefault();e.stopPropagation();return;}if(recentVoxLaneAdd(part,e)){e.preventDefault();e.stopPropagation();return;}focusVoxInstrumentTrack('chord',part.name,`part:${part.id}`,{announce:true});placeVoxCursorFromEvent(e,lane);/* Blank track space selects this track and puts the playhead (where Paste goes) there. */};wireVoxLaneDoubleAdd(lane,part,clickBeat);
       for(const item of items){if(!item.card.voxId)item.card.voxId=uid();const key=`chord:${part.id}:${item.card.voxId}`,ev=document.createElement('div');ev.className='vox-instrument-event vox-chord-event'+(voxInstrumentIsSelected(key)?' is-selected':'')+(item.card.fx?' has-fx':'');ev.dataset.voxKey=key;ev.dataset.voxPartId=part.id;ev.style.left=`${item.startBeat*ppb}px`;ev.style.width=`${Math.max(26,item.dur*ppb)}px`;ev.classList.toggle('is-blank',item.card?.voxBlank===true);ev.textContent=item.card?.voxBlank===true?`Type ${mode.toLowerCase()}`:String(item.card?.value||mode);ev.title=`${part.name} • ${item.card?.value||'event'} • beat ${item.startBeat.toFixed(2)}`;const sel={kind:'chord',key,part,card:item.card,startBeat:item.startBeat,dur:item.dur,flatIndex:item.flatIndex};ev.__voxSelection=sel;ev.onclick=e=>{if(voxRangeMode){e.preventDefault();e.stopPropagation();return;}instrumentClickSelection(sel,ev,e);};ev.ondblclick=e=>{if(voxRangeMode)return;e.preventDefault();e.stopPropagation();beginVoxInlineEventEdit(sel,ev);};ev.onpointerdown=e=>{if(voxRangeMode){beginVoxRangePointer(e,part,lane);return;}if(e.target.classList.contains('vox-inst-handle')||e.target.classList.contains('vox-inline-event-input'))return;beginVoxInstrumentPointerEdit(e,sel,ev,'move');};appendInstrumentHandles(ev,sel);lane.appendChild(ev);}updateVoxRangeOverlay(part,lane);row.append(label,lane);tracks.appendChild(row);wireVoxTrackLongPress(label,row);
     }
     for(const part of parts.filter(p=>p.type==='lead')){
       const row=document.createElement('div');row.className='vox-track-row vox-instrument-track';row.style.width=`${width}px`;row.dataset.voxKind='lead';row.dataset.voxPartId=part.id;row.dataset.voxTrackKey=voxTrackTokenForPart(part);row.classList.toggle('is-instrument-focus',voxInstrumentTrackFocus?.key===voxTrackTokenForPart(part));
-      const label=makeVoxTrackLabel({name:part.name,meta:`Lead/Bass • ${part.events?.length||0} notes${fxBadge(partTrackFxSettings(part))}`,checked:part.enabled,onChecked:on=>{voxCheckpoint();part.enabled=on;persistVoxEdits();renderParts();renderVoxBox();},kind:'lead',part});label.onclick=e=>{if(e.target.closest('input,label,button'))return;focusVoxInstrumentTrack('lead',part.name,`part:${part.id}`,{announce:true});};label.querySelector('strong')?.addEventListener('click',e=>{e.preventDefault();e.stopPropagation();focusVoxInstrumentTrack('lead',part.name,`part:${part.id}`,{announce:true});});label.oncontextmenu=e=>{e.preventDefault();openVoxTrackContextMenu(part,label,e.clientX,e.clientY);};
+      const label=makeVoxTrackLabel({name:part.name,meta:`Lead/Bass • ${part.events?.length||0} notes${fxBadge(partTrackFxSettings(part))}`,checked:part.enabled,onChecked:on=>{voxCheckpoint();part.enabled=on;persistVoxEdits();renderParts();renderVoxBox();},kind:'lead',part});label.onclick=e=>{if(e.target.closest('input,label,button'))return;focusVoxInstrumentTrack('lead',part.name,`part:${part.id}`,{announce:true});};label.querySelector('strong')?.addEventListener('click',e=>{e.preventDefault();e.stopPropagation();focusVoxInstrumentTrack('lead',part.name,`part:${part.id}`,{announce:true});});
       const lane=document.createElement('div');lane.className='vox-track-lane vox-instrument-lane';lane.dataset.voxKind='lead';lane.dataset.voxPartId=part.id;lane.onpointerdown=e=>{if(voxRangeMode&&e.target===lane)beginVoxRangePointer(e,part,lane);};lane.onclick=e=>{if(e.target!==lane)return;if(voxRangeMode){e.preventDefault();e.stopPropagation();return;}if(recentVoxLaneAdd(part,e)){e.preventDefault();e.stopPropagation();return;}focusVoxInstrumentTrack('lead',part.name,`part:${part.id}`,{announce:true});placeVoxCursorFromEvent(e,lane);/* Blank track space selects this track and puts the playhead (where Paste goes) there. */};wireVoxLaneDoubleAdd(lane,part,clickBeat);
       for(const event of part.events||[]){if(!event.voxId)event.voxId=uid();const startBeat=leadEventStartBeat(part,event),dur=leadEventDurationBeats(part,event),key=`lead:${part.id}:${event.voxId}`,ev=document.createElement('div');ev.className='vox-instrument-event vox-lead-event'+(voxInstrumentIsSelected(key)?' is-selected':'')+(event.fx?' has-fx':'');ev.dataset.voxKey=key;ev.dataset.voxPartId=part.id;ev.style.left=`${startBeat*ppb}px`;ev.style.width=`${Math.max(22,dur*ppb)}px`;ev.classList.toggle('is-blank',event.voxBlank===true);ev.textContent=event.voxBlank===true?'Type note':midiName(event.midi);ev.title=`${part.name} • ${event.voxBlank===true?'blank note':midiName(event.midi)} • beat ${startBeat.toFixed(2)}`;const sel={kind:'lead',key,part,event,startBeat,dur};ev.__voxSelection=sel;ev.onclick=e=>{if(voxRangeMode){e.preventDefault();e.stopPropagation();return;}instrumentClickSelection(sel,ev,e);};ev.ondblclick=e=>{if(voxRangeMode)return;e.preventDefault();e.stopPropagation();beginVoxInlineEventEdit(sel,ev);};ev.onpointerdown=e=>{if(voxRangeMode){beginVoxRangePointer(e,part,lane);return;}if(e.target.classList.contains('vox-inst-handle')||e.target.classList.contains('vox-inline-event-input'))return;beginVoxInstrumentPointerEdit(e,sel,ev,'move');};appendInstrumentHandles(ev,sel);lane.appendChild(ev);}updateVoxRangeOverlay(part,lane);row.append(label,lane);tracks.appendChild(row);wireVoxTrackLongPress(label,row);
     }
@@ -4246,7 +4411,7 @@
         const meta=document.createElement('span');meta.className='vox-track-meta';meta.textContent=`${Math.round((Number(part.volume)||0)*100)}% • ${(part.voxEvents||[]).length} event${(part.voxEvents||[]).length===1?'':'s'}`;
         const menu=document.createElement('button');menu.type='button';menu.className='vox-track-menu-btn';menu.textContent='⋮';menu.title='Track actions';menu.setAttribute('aria-label',`${part.name} track actions`);wireTrackMenuButton(menu,()=>{const r=menu.getBoundingClientRect();openVoxTrackContextMenu(part,label,r.right,r.bottom);});label.append(nameInput,meta);appendVoxTrackVolume(label,{part});label.append(menu);appendVoxMuteSolo(label,{part});
         label.onclick=e=>{if(e.target.closest('input,button'))return;focusVoxVocalTrack(part,{announce:true});};
-        label.oncontextmenu=e=>{e.preventDefault();openVoxTrackContextMenu(part,label,e.clientX,e.clientY);};
+        
         const lane=document.createElement('div');lane.className='vox-track-lane';lane.dataset.voxPartId=part.id;lane.dataset.voxKind='vocal';lane.onpointerdown=e=>{if(voxRangeMode&&e.target===lane)beginVoxRangePointer(e,part,lane);};lane.onclick=e=>{if(e.target!==lane)return;if(voxRangeMode){e.preventDefault();e.stopPropagation();return;}focusVoxVocalTrack(part,{announce:true});placeVoxCursorFromEvent(e,lane);/* Blank vocal space selects this track and puts the playhead (where Paste and Record go) there. */};
         for(const event of voxTrackEvents(part)){
           const take=voxEventTake(event),bounds=voxEventBounds(event),ev=document.createElement('div');ev.className='vox-event'+(voxIsSelected(part.id,event.id)?' is-selected':'');ev.dataset.voxEventId=event.id;ev.dataset.voxPartId=part.id;ev.style.left=`${bounds.start*ppb}px`;ev.style.width=`${Math.max(24,bounds.dur*ppb)}px`;
@@ -4259,7 +4424,7 @@
         updateVoxRangeOverlay(part,lane);row.append(label,lane);tracks.appendChild(row);wireVoxTrackLongPress(label,row);
       }
     }else tracks.insertAdjacentHTML('beforeend','<div class="vocal-empty" style="padding:40px">No vocal tracks yet. Open a track’s ⋮ menu to add a Vocal Track.</div>');
-    applyVoxTrackOrder();page?.classList.toggle('range-select-mode',voxRangeMode);page?.classList.toggle('multi-select-mode',voxToolMode==='multi');page?.classList.add('playhead-mode');if($('voxCropBtn')){$('voxCropBtn').textContent='Select';$('voxCropBtn').classList.toggle('is-active',voxRangeMode);$('voxCropBtn').setAttribute('aria-pressed',String(voxRangeMode));$('voxCropBtn').title=voxRangeMode?'Range Select on — drag on desktop; on phone tap start, then tap end':'Range Select — choose a time section on any vocal, instrument, or drum track';$('voxCropBtn').disabled=false;}
+    applyVoxTrackOrder();syncVoxMoveArmed();updateVoxDawBar();page?.classList.toggle('range-select-mode',voxRangeMode);page?.classList.toggle('multi-select-mode',voxToolMode==='multi');page?.classList.add('playhead-mode');if($('voxCropBtn')){$('voxCropBtn').textContent='Select';$('voxCropBtn').classList.toggle('is-active',voxRangeMode);$('voxCropBtn').setAttribute('aria-pressed',String(voxRangeMode));$('voxCropBtn').title=voxRangeMode?'Range Select on — drag on desktop; on phone tap start, then tap end':'Range Select — choose a time section on any vocal, instrument, or drum track';$('voxCropBtn').disabled=false;}
     if($('voxToolModeBtn')){$('voxToolModeBtn').textContent='Multi Select';$('voxToolModeBtn').classList.toggle('is-active',voxToolMode==='multi');$('voxToolModeBtn').setAttribute('aria-pressed',String(voxToolMode==='multi'));$('voxToolModeBtn').title=voxToolMode==='multi'?'Multi Select on — Track Master behaves normally; tap events to add/remove them from the selection':'Multi Select off — normal single-event editing';}
     updateVoxSelectAllUi();
     renderVoxSongLocators();updateVoxPlayhead(voxPlayheadBeat);renderVoxHarmonyGuide();renderVoxInspector();updateVoxTransportState();
@@ -4325,7 +4490,7 @@
     openVoxBox({allowNoVocals:true,forceInstrumentals:true,fromVocal:false});
     if(voxBoxOpen&&!allVocalParts().length)voxStatus('Track Master open. Instrument tracks are ready; add a Vocal Track whenever you want to record or edit vocals.');
   }
-  function closeVoxBox(){voxBoxOpen=false;const page=$('voxBoxPage');if(page){page.hidden=true;page.setAttribute('aria-hidden','true');}document.body.classList.remove('vox-box-open');const p=active();renderParts();if(p){setEditorMode(p.type);if(p.type==='lead')renderLeadEditor(p);else if(p.type==='vocal')renderVocalEditor(p);} }
+  function closeVoxBox(){voxBoxOpen=false;closeVoxDaw();closeVoxDawChooser();disarmVoxTrackMove();const page=$('voxBoxPage');if(page){page.hidden=true;page.setAttribute('aria-hidden','true');}document.body.classList.remove('vox-box-open');const p=active();renderParts();if(p){setEditorMode(p.type);if(p.type==='lead')renderLeadEditor(p);else if(p.type==='vocal')renderVocalEditor(p);} }
   function splitSelectedVox(){
     const split=quantizeVoxBeat(voxPlayheadBeat),vocalSelected=voxSelectionPairs(),drumSelected=voxInstrumentSelectionList().filter(s=>s.kind==='drum'),validV=vocalSelected.filter(({event})=>{const b=voxEventBounds(event);return split>b.start+.01&&split<b.end-.01;}),validD=drumSelected.filter(s=>split>s.startBeat+.01&&split<s.startBeat+s.dur-.01);
     if(!validV.length&&!validD.length){voxStatus('Move the playhead inside the selected vocal or drum event, then Split.');return;}voxCheckpoint();const beatSec=60/songBpm(),newV=[],newI=[];
@@ -4733,6 +4898,10 @@
     if($('voxLyricsTransportBtn'))$('voxLyricsTransportBtn').onclick=openLyricsOverlay;
     wireVoxTransportDrag();wireVoxPlayheadDrag();wireVoxSongLocatorDrag('voxSongStartLocator','start');wireVoxSongLocatorDrag('voxSongEndLocator','end');
     const voxScroller=$('voxTimelineScroller');if(voxScroller){
+      // Guide lines end at the bottom of the visible timeline; the corner above the track titles takes the ruler's colours.
+      const fitView=()=>{voxScroller.style.setProperty('--vox-view-h',`${Math.max(0,voxScroller.clientHeight)}px`);const ruler=$('voxRuler');if(ruler){const cs=getComputedStyle(ruler);voxScroller.style.setProperty('--vox-corner-bg',cs.backgroundImage&&cs.backgroundImage!=='none'?`${cs.backgroundImage}, ${cs.backgroundColor}`:cs.backgroundColor);voxScroller.style.setProperty('--vox-corner-line',cs.borderBottomColor);}};
+      fitView();if(window.ResizeObserver)new ResizeObserver(fitView).observe(voxScroller);
+      new MutationObserver(fitView).observe(document.documentElement,{attributes:true,attributeFilter:['data-skin','data-skin-choice']});
       /* Cubase-style follow behavior: Track Master starts in AutoScroll, then any direct timeline tap, wheel, or horizontal/vertical swipe hands control back to the user. */
       voxScroller.addEventListener('pointerdown',()=>{if(voxAutoScroll)disableVoxAutoScroll();},{passive:true});
       voxScroller.addEventListener('wheel',()=>{if(voxAutoScroll)disableVoxAutoScroll();},{passive:true});

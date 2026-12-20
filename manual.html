@@ -316,9 +316,19 @@
 
     <h3>Tracks</h3>
     <ul>
-      <li>Chord and lead/bass tracks come first, then Drums, then vocal tracks. Hold a track name and drag to reorder.</li>
+      <li>Chord and lead/bass tracks come first, then Drums, then vocal tracks. The timeline scrolls up and down only when there are more tracks than fit, and tracks slide under the ruler and the <span class="ui">Multi Select</span> corner, never over them.</li>
+      <li><strong>Move Track:</strong> hold a track's title box (or tap <span class="ui">⋮</span>) and choose <em>Move Track</em>. The title box glows gold; drag it up or down and let go. Tap anywhere else to cancel. Chord and lead/bass tracks move among themselves, vocal tracks among themselves.</li>
       <li>Each track has an on checkbox, a volume slider, <span class="ui">M</span> (mute) and <span class="ui">S</span> (solo).</li>
-      <li><span class="ui">⋮</span> (or right-click on a computer) offers: Edit This Track, Duplicate Track, Add Chord / Note Track, Add Lead / Bass Track, Add Vocal Track and Delete Track.</li>
+      <li>Holding a track's title box, <span class="ui">⋮</span> or right-click on a computer opens the track menu: Edit This Track, Move Track, Drag to DAW, Duplicate Track, Add Chord / Note Track, Add Lead / Bass Track, Add Vocal Track and Delete Track. The Drums title has Drag to DAW and the Add items.</li>
+    </ul>
+
+    <h3 id="tm-daw">Drag to DAW (Cubase, Studio One, Logic, FL Studio…)</h3>
+    <ul>
+      <li>Hold a track's title box and choose <em>Drag to DAW</em>, then <span class="ui">All</span> (every event on the track) or <span class="ui">Select</span> (Multi Select turns on: tap the events you want, the bar counts them).</li>
+      <li>Chord / Note, Lead / Bass and Drums tracks become a <strong>MIDI file</strong> (drums use the General MIDI drum notes: kick C1, snare D1, closed hat F#1…). Vocal tracks become a <strong>WAV audio file</strong> of the chosen clips, with their trims and effects as you hear them.</li>
+      <li>The bar at the bottom shows the file. <strong>On a computer</strong> (Chrome or Edge), drag the gold file chip straight onto a track in your DAW: a MIDI file onto a MIDI / instrument track (for example one with the HALion sound you want), a WAV onto an audio track. <strong>On a phone or tablet</strong> apps can't take a drag from the browser, so tap the chip or <span class="ui">Save</span> (or <span class="ui">Share</span>) and import the file in your DAW.</li>
+      <li>Every file starts at <strong>bar 1 of the song</strong>, so drop or import it at bar 1 and it lines up with the other tracks. The MIDI file carries the song's tempo.</li>
+      <li><span class="ui">✕</span> closes the bar; your selection stays.</li>
     </ul>
 
     <h3>Editing</h3>

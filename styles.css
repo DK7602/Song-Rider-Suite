@@ -4849,3 +4849,44 @@ html[data-skin="studio-pastel"] .vox-ruler-bar,html[data-skin="black-label-light
 /* The loop strip's label on light skins: a darker cyan so it stays readable on pale rulers. */
 html:is([data-skin-choice*="light"],[data-skin-choice="studio-pastel"],[data-skin-choice="candy-pop"]) .vox-loop-label{color:#0a5d80;}
 html:is([data-skin-choice*="light"],[data-skin-choice="studio-pastel"],[data-skin-choice="candy-pop"]) .vox-loop-band.off .vox-loop-label{color:#5d6b78;}
+
+/* =========================================================
+   v3.4.67 — Track Master: tracks stay below the ruler; vertical scroll only when needed
+   ========================================================= */
+/* No stretch/bounce when a finger pulls past the first or last track. */
+.vox-timeline-scroller{overscroll-behavior:none!important;}
+/* The START/FINISH and loop guide lines reach the bottom of the visible timeline (set by Track Master as
+   --vox-view-h) instead of 100vh, which used to make the timeline scroll even when every track fit. */
+.vox-song-locator::after{height:calc(var(--vox-view-h,300px) - 22px)!important;}
+.vox-loop-band::before,.vox-loop-band::after{height:calc(var(--vox-view-h,300px) - 20px)!important;}
+/* The corner above the track titles (where Multi Select sits) is solid, so titles scrolling up pass
+   under it and the ruler instead of floating over them. */
+.vox-tool-mode-cluster::before{
+  content:"";position:absolute;z-index:-1;left:-6px;top:-5px;width:132px;height:46px;
+  background:var(--vox-corner-bg,#292e35);border-bottom:1px solid var(--vox-corner-line,#38424e);box-sizing:border-box;
+}
+@media(max-width:600px){.vox-tool-mode-cluster::before{width:96px}}
+.vox-ruler{z-index:72!important;}
+.vox-locator-layer{z-index:73!important;}
+/* v3.4.67 — Track titles: long press opens the menu; the page still scrolls from a title. */
+.vox-track-press-target{-webkit-touch-callout:none;user-select:none;-webkit-user-select:none;touch-action:pan-x pan-y;}
+/* Move Track: the armed title box glows gold and drags at a touch. */
+.vox-track-row.is-move-armed > .vox-track-label{touch-action:none!important;cursor:grab;outline:2px solid #f1c655;outline-offset:-2px;box-shadow:inset 0 0 0 999px rgba(241,198,85,.18),0 0 14px rgba(241,198,85,.55);animation:voxMoveGlow 1.1s ease-in-out infinite alternate;}
+.vox-track-row.is-move-armed > .vox-track-label::after{content:"↕";position:absolute;right:3px;top:3px;font-size:12px;line-height:14px;font-weight:800;letter-spacing:.02em;color:#1a1406;background:#f1c655;border-radius:4px;padding:1px 4px;pointer-events:none;}
+.vox-track-row.is-reordering > .vox-track-label{cursor:grabbing;animation:none;}
+@keyframes voxMoveGlow{from{box-shadow:inset 0 0 0 999px rgba(241,198,85,.12),0 0 6px rgba(241,198,85,.35)}to{box-shadow:inset 0 0 0 999px rgba(241,198,85,.24),0 0 16px rgba(241,198,85,.7)}}
+/* Drag to DAW: All / Select question and the floating file bar. */
+.vox-daw-chooser{z-index:9100!important;}
+.vox-daw-chooser .studio-export-card{max-width:360px;}
+.vox-daw-choice button{min-width:78px;}
+.vox-daw-bar{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(env(safe-area-inset-bottom,0px) + 12px);z-index:8000;display:flex;align-items:center;gap:8px;flex-wrap:wrap;justify-content:center;max-width:calc(100vw - 16px);box-sizing:border-box;padding:8px 10px;border-radius:12px;background:rgba(16,22,29,.96);border:1px solid #f1c655;box-shadow:0 10px 30px rgba(0,0,0,.5);color:#edf2f6;font-size:13px;}
+.vox-daw-info{display:flex;flex-direction:column;align-items:center;flex-basis:100%;min-width:0;line-height:1.2;text-align:center;}
+.vox-daw-info strong{font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:62vw;}
+.vox-daw-info span{font-size:11.5px;opacity:.8;}
+.vox-daw-chip{padding:7px 10px;border-radius:8px;border:1px dashed #6b7a89;color:#9aa8b5;font-weight:700;font-size:12.5px;white-space:nowrap;flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;user-select:none;-webkit-user-select:none;cursor:default;}
+.vox-daw-chip.is-ready{border:1px solid #f1c655;background:linear-gradient(180deg,#f7d77a,#d9a933);color:#1a1406;cursor:grab;}
+.vox-daw-actions{display:flex;align-items:center;gap:6px;flex-wrap:nowrap;max-width:100%;min-width:0;}
+.vox-daw-actions button{flex:0 0 auto;}
+.vox-daw-bar.is-dragging .vox-daw-chip{cursor:grabbing;opacity:.7;}
+.vox-daw-bar button{min-height:32px;padding:5px 10px!important;border-radius:8px!important;}
+.vox-daw-bar .vox-daw-close{min-width:32px;padding:5px 8px!important;}

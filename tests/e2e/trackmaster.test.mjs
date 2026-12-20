@@ -150,6 +150,65 @@ for (const dev of which) {
     await h.tap(h.page.locator('.vox-event').last()); await h.tap('#voxDeleteBtn'); const v3 = await h.vocalEvents();
     return { ok: v3.length === 1 && v2.length === 2 && v2.some(e => Math.abs(e.start - 12) < .05), note: `takes ${JSON.stringify(v1.map(e => e.start))} -> ${JSON.stringify(v2.map(e => e.start))} -> deleted ${JSON.stringify(v3.map(e => e.start))} status: ${await h.status()}` };
   });
+  await run('track titles stay below the ruler; the timeline only scrolls down when tracks need it', async (h, page) => {
+    const fit = await page.evaluate(() => { const sc = document.getElementById('voxTimelineScroller'), t = document.getElementById('voxTracks'); const bottom = t.getBoundingClientRect().bottom - sc.getBoundingClientRect().top + sc.scrollTop; return { sh: sc.scrollHeight, ch: sc.clientHeight, bottom: Math.round(bottom) }; });
+    const noExtra = fit.sh <= Math.max(fit.ch, fit.bottom) + 2;
+    await page.evaluate(() => { const cap = window.CRPParts.capture(); for (let i = 2; i <= 9; i++) cap.items.push({ id: `lead-${i}`, type: 'lead', name: `Lead ${i}`, enabled: true, volume: .8, sound: 'acoustic_grand_piano', resolution: 16, bars: 1, events: [{ step: 0, midi: 60, durationSteps: 4, voxId: `x${i}` }] }); window.CRPParts.loadProject({ parts: cap }); });
+    await page.waitForTimeout(300); await page.evaluate(() => window.CRPParts.openTrackMaster()); await page.waitForTimeout(500);
+    const covered = await page.evaluate(async () => {
+      const sc = document.getElementById('voxTimelineScroller'); sc.scrollTop = 140; await new Promise(r => setTimeout(r, 250));
+      const rr = document.getElementById('voxRuler').getBoundingClientRect(), lab = document.querySelector('.vox-track-label').getBoundingClientRect();
+      const pts = [[lab.left + 10, rr.top + 8], [lab.left + lab.width / 2, rr.bottom - 4], [lab.right - 8, rr.top + rr.height / 2], [rr.left + rr.width * .6, rr.bottom - 4]];
+      return { scrolled: sc.scrollTop, scrollable: sc.scrollHeight > sc.clientHeight + 40, hits: pts.map(([x, y]) => !!document.elementFromPoint(x, y)?.closest('.vox-track-row')) };
+    });
+    return { ok: noExtra && covered.scrollable && covered.scrolled > 0 && !covered.hits.some(Boolean), note: `4 tracks: scroll ${fit.sh} / view ${fit.ch} / tracks end ${fit.bottom}; 11 tracks scrolled ${covered.scrolled}, track under ruler/corner ${JSON.stringify(covered.hits)}` };
+  });
+  await run('long-press a track title: menu with Move Track + Drag to DAW; Move Track drags it to a new place', async (h, page) => {
+    const order = () => page.evaluate(() => [...document.querySelectorAll('#voxTracks > .vox-track-row[data-vox-track-key]')].map(r => r.dataset.voxTrackKey).join(','));
+    const before = await order();
+    await h.longPress('.vox-track-row[data-vox-track-key="part:lead-1"] > .vox-track-label');
+    const items = await page.evaluate(() => [...document.querySelectorAll('#voxTrackContextMenu button')].map(b => b.textContent));
+    const afterPress = await order();
+    if (!items.includes('Move Track') || !items.includes('Drag to DAW')) return { ok: false, note: `menu ${JSON.stringify(items)}` };
+    await h.tap(page.locator('#voxTrackContextMenu button', { hasText: 'Move Track' }));
+    const armed = await page.evaluate(() => !!document.querySelector('.vox-track-row[data-vox-track-key="part:lead-1"].is-move-armed'));
+    const from = await page.locator('.vox-track-row[data-vox-track-key="part:lead-1"] > .vox-track-label').boundingBox(), to = await page.locator('.vox-track-row[data-vox-track-key="part:chord-1"] > .vox-track-label').boundingBox();
+    await h.drag(from.x + 20, from.y + 12, from.x + 20, to.y + 4);
+    const after = await order(), saved = await page.evaluate(() => window.CRPParts.capture().items.map(p => p.id).join(','));
+    const disarmed = await page.evaluate(() => !document.querySelector('.is-move-armed'));
+    return { ok: afterPress === before && armed && after.startsWith('part:lead-1,part:chord-1') && saved.startsWith('lead-1,chord-1') && disarmed, note: `menu ${JSON.stringify(items)}; ${before} → ${after}; saved ${saved}; armed ${armed}; status: ${await h.status()}` };
+  });
+  await run('Drag to DAW: All on Drums gives a MIDI file with every hit; Select on Bass gives only the tapped notes', async (h, page) => {
+    await h.dawChoose('drum-map', 'All');
+    const drums = await h.dawFile();
+    await page.locator('#voxDawBar .vox-daw-close').click();
+    await h.dawChoose('part:lead-1', 'Select');
+    const empty = await page.evaluate(() => ({ text: document.querySelector('#voxDawBar')?.textContent || '', ready: !!document.querySelector('#voxDawBar .vox-daw-chip.is-ready') }));
+    await h.tap(h.clip('lead', 0)); await h.tap(h.clip('lead', 1));
+    const bass = await h.dawFile();
+    await page.locator('#voxDawBar .vox-daw-close').click();
+    await h.dawChoose('part:chord-1', 'All'); const chords = await h.dawFile();
+    let saved = 'n/a';
+    if (!h.touch) { const [dl] = await Promise.all([page.waitForEvent('download', { timeout: 5000 }), page.locator('#voxDawBar .vox-daw-save').click()]); saved = dl.suggestedFilename(); }
+    const kick = drums.notes.filter(n => n.note === 36).map(n => n.t), hat = drums.notes.filter(n => n.note === 42).map(n => n.t);
+    const ok = drums.mime === 'audio/midi' && drums.tempo && JSON.stringify(kick) === '[0,960]' && JSON.stringify(hat) === '[0,480,960,1440]'
+      && !empty.ready && /Tap Bass events/.test(empty.text)
+      && JSON.stringify(bass.notes.map(n => [n.t, n.note])) === '[[0,57],[1920,53]]'
+      && chords.notes.length >= 12 && chords.notes[0].t === 0 && (h.touch || /Chords-1\.mid$/.test(saved));
+    return { ok, note: `drums ${drums.name} kick ${JSON.stringify(kick)} hat ${JSON.stringify(hat)} tempo ${drums.tempo}; select: "${empty.text.slice(0, 60)}" → bass ${JSON.stringify(bass.notes.map(n => [n.t, n.note]))}; chords ${chords.notes.length} notes; saved ${saved}` };
+  });
+  await run('Drag to DAW: a vocal take becomes a WAV that starts at bar 1', async (h, page) => {
+    await h.seek(4);
+    await h.tap('.vox-track-row:not(.vox-instrument-track) .vox-track-label strong, .vox-track-row:not(.vox-instrument-track) .vox-track-label');
+    await h.tap('#voxRecordTransportBtn'); await page.waitForTimeout(2500); await h.tap('#voxStopTransportBtn'); await page.waitForTimeout(2500);
+    const v = await page.evaluate(() => { const p = window.CRPParts.capture().items.find(x => x.type === 'vocal'); return (p.voxEvents || []).map(e => e.startBeat); });
+    if (!v.length) return { ok: false, note: 'no take recorded; status: ' + await h.status() };
+    await h.dawChoose('part:vox-1', 'All');
+    await page.waitForFunction(() => document.querySelector('#voxDawBar .vox-daw-chip.is-ready'), null, { timeout: 15000 });
+    const wav = await h.dawFile(), bpm = await page.evaluate(() => Number(document.getElementById('voxBpmInput')?.value) || 120);
+    const startSec = v[0] * 60 / bpm;
+    return { ok: wav.mime === 'audio/wav' && wav.rate === 48000 && wav.seconds > startSec + 1 && wav.silentUntil >= startSec - .15, note: `take at beat ${v[0].toFixed(2)} (${startSec.toFixed(2)}s); ${wav.name}: ${wav.seconds.toFixed(2)}s @${wav.rate}, first sound ${wav.silentUntil.toFixed(2)}s` };
+  });
 }
 await b.close();
 const fails = results.filter(r => !r.ok);
@@ -219,6 +278,38 @@ function helpers(page, touch) {
       const x = bx.x + bx.width / 2, y = bx.y + bx.height / 2;
       await h.drag(x, y, x + beats * ppb, y, touch ? 550 : 0);
     },
+    // Long-press with a finger (touch) or right-click (desktop).
+    async longPress(sel) {
+      const loc = page.locator(sel).first(); await loc.scrollIntoViewIfNeeded().catch(() => {}); const bx = await loc.locator('strong, .vox-track-name').first().boundingBox();
+      const x = bx.x + bx.width / 2, y = bx.y + bx.height / 2;
+      if (touch) { const cdp = await page.context().newCDPSession(page); await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y, id: 1, radiusX: 4, radiusY: 4, force: 1 }] }); await page.waitForTimeout(700); await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] }); }
+      else await page.mouse.click(x, y, { button: 'right' });
+      await page.waitForTimeout(300);
+    },
+    // Track menu → Drag to DAW → All / Select.
+    async dawChoose(trackKey, choice) {
+      await h.longPress(`.vox-track-row[data-vox-track-key="${trackKey}"] > .vox-track-label`);
+      await h.tap(page.locator('#voxTrackContextMenu button', { hasText: 'Drag to DAW' }));
+      await h.tap(page.locator('#voxDawChooser button', { hasText: choice })); await page.waitForTimeout(300);
+    },
+    // The file the chip hands a DAW when dragged (its DownloadURL), read back and parsed.
+    dawFile: () => page.evaluate(async () => {
+      const chip = document.querySelector('#voxDawBar .vox-daw-chip'), dt = new DataTransfer();
+      chip.dispatchEvent(new DragEvent('dragstart', { dataTransfer: dt, bubbles: true, cancelable: true }));
+      const spec = dt.getData('DownloadURL'); if (!spec) return { error: 'no DownloadURL', bar: document.querySelector('#voxDawBar')?.textContent };
+      const [mime, name, ...rest] = spec.split(':'), buf = new Uint8Array(await (await fetch(rest.join(':'))).arrayBuffer());
+      if (mime === 'audio/wav') {
+        const v = new DataView(buf.buffer), rate = v.getUint32(24, true), n = (buf.length - 44) / 4; let first = n;
+        for (let i = 0; i < n; i++) if (Math.abs(v.getInt16(44 + i * 4, true)) > 40) { first = i; break; }
+        return { mime, name, rate, seconds: n / rate, silentUntil: first / rate };
+      }
+      let i = 22, t = 0, run = 0, tempo = 0; const notes = [];
+      const vlq = () => { let n = 0, c; do { c = buf[i++]; n = (n << 7) | (c & 127); } while (c & 128); return n; };
+      while (i < buf.length) { t += vlq(); let st = buf[i]; if (st & 128) i++; else st = run;
+        if (st === 0xff) { const type = buf[i++], len = vlq(); if (type === 0x51) tempo = (buf[i] << 16) | (buf[i + 1] << 8) | buf[i + 2]; i += len; if (type === 0x2f) break; continue; }
+        run = st; const a = buf[i++], b2 = buf[i++]; if ((st & 0xf0) === 0x90 && b2 > 0) notes.push({ t, note: a }); }
+      return { mime, name, tempo, notes };
+    }),
     async drag(x0, y0, x1, y1, hold = 0) {
       const cdp = await page.context().newCDPSession(page);
       if (touch) {

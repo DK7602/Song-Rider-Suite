@@ -53,6 +53,18 @@
 - The sounds are served by the app itself and kept on the device after first use, so they load faster
   and work offline. The old General MIDI sounds remain as an automatic backup.
 
+### Track Master: Move Track, Drag to DAW and steadier scrolling
+- **Tracks stay below the ruler.** Scrolling down no longer slides track titles over the Multi Select corner or
+  the timeline ruler, and the timeline only scrolls up and down when there are more tracks than fit (the START
+  and loop guide lines used to make it scroll even with two tracks).
+- **Holding a track's title opens its menu** instead of starting a reorder, so a long touch while scrolling no
+  longer moves tracks by accident. The Drums title has a menu too.
+- **Move Track** (in the track menu): the title box glows gold; drag it up or down and let go. Tap elsewhere to cancel.
+- **Drag to DAW** (in the track menu): choose **All** events or **Select** the ones you want. Chord / Note,
+  Lead / Bass and Drums tracks become a MIDI file (drums on General MIDI drum notes), vocal tracks a WAV of the
+  chosen clips. On a computer drag the gold file chip into your DAW; on a phone or tablet tap Save or Share.
+  Files start at bar 1 of the song, so they line up when dropped at bar 1, and MIDI files carry the tempo.
+
 ### Colourful Scale Rider progressions and better key detection
 - **Scale Rider**: every progression keeps its Core, 7th color and Color versions and now also comes in
   colourful versions in the colours its style uses: **9th color** and **13th color** (R&B, soul, funk, gospel,
