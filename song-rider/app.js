@@ -3658,6 +3658,7 @@ lastChordRaw: "",
   fullPerfLastBeat4: -1,
   fullPerfLastEls: [],
   fullPerfProgramScrollUntil: 0,
+  fullPerfProgramScrollTarget: null,
   fullPerfUserScrollUntil: 0,
   fullPerfInitPending: false,
   fullPerfClockStartMs: 0,
@@ -4318,9 +4319,13 @@ function scrollFullPerfRowIntoView(rowEl){
       if(integrated){
         // Never above the point where the Full Song View header is pinned: it stays at the top during AutoScroll.
         const top=Math.max(fullHeaderPinScrollY(),(window.scrollY||document.documentElement.scrollTop||0)+delta);
+        const se=document.scrollingElement||document.documentElement;
+        state.fullPerfProgramScrollTarget={top:Math.min(top,Math.max(0,(se.scrollHeight||0)-window.innerHeight)),until:state.fullPerfProgramScrollUntil};
         window.scrollTo({top,behavior:"smooth"});
       }else{
-        host.scrollTo({ top: Math.max(0, host.scrollTop + delta), behavior: "smooth" });
+        const top=Math.max(0, host.scrollTop + delta);
+        state.fullPerfProgramScrollTarget={top:Math.min(top,Math.max(0,(host.scrollHeight||0)-(host.clientHeight||0))),until:state.fullPerfProgramScrollUntil};
+        host.scrollTo({ top, behavior: "smooth" });
       }
     }
   }catch{
@@ -8379,12 +8384,18 @@ function pauseAutoScroll(){
   state.autoScrollPausedUiTick8 = uiTick8();
   state.autoScrollPausedAt = performance.now();
   state.autoScrollPausedViewTop = fullPerfViewTop();
-  // If AutoScroll was still gliding to the next line, note where it settles (unless the user is scrolling),
-  // so that glide does not count as "scrolled to another line" on Resume.
+  // If AutoScroll was still gliding to a line, count from where that glide ends, so the glide does not
+  // count as "scrolled to another line" on Resume, but scrolling somewhere else straight after pausing does.
   const settleMs = (Number(state.fullPerfProgramScrollUntil) || 0) - Date.now();
-  if(settleMs > 0) setTimeout(() => {
-    if(state.autoScrollPaused && Date.now() >= (Number(state.fullPerfUserScrollUntil) || 0)) state.autoScrollPausedViewTop = fullPerfViewTop();
-  }, settleMs + 50);
+  const glide = state.fullPerfProgramScrollTarget, glideTarget = Number(glide?.top);
+  if(settleMs > 0 && glide?.until === state.fullPerfProgramScrollUntil && Number.isFinite(glideTarget)){
+    state.autoScrollPausedViewTop = glideTarget;
+    // Where the glide really settled (the page end can stop it short), unless the view went elsewhere.
+    setTimeout(() => {
+      const top = fullPerfViewTop();
+      if(state.autoScrollPaused && Math.abs(top - glideTarget) <= 40) state.autoScrollPausedViewTop = top;
+    }, settleMs + 50);
+  }
   if(Number.isInteger(state.fullPerfQueuedLine)){ const q = state.fullPerfQueuedLine; clearFullPerfQueuedLine(); chooseFullPerfLine(q); }
 
   if(state.currentSection === "Full" && state.fullPerfMode){

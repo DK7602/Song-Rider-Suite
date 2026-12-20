@@ -64,6 +64,8 @@
 - **Key detection**: 9th, 11th and 13th chords count as the 7th chords they grow from, so
   `Fm9 Bb13 EbMaj9 Cm9` (ii9–V13–Imaj9–vi9) is read as Eb major, not F minor.
 - **Chords that fit** also suggests 9ths, 11ths, 13ths, 6/9 and 7sus4 chords in the key (and V7b9 in minor keys).
+- **Song Rider AutoScroll**: pausing right after tapping a line, then scrolling to another line, now resumes on
+  the line scrolled to (it used to go back to the tapped line if the page was still gliding to it).
 
 ### More chords: 13ths, 11ths, 6/9 and altered chords
 - Chord Rider now reads **13th chords** (C13, Cm13, Cmaj13, C13sus4, C13b9, C13#9, C13#11), **11th chords**
