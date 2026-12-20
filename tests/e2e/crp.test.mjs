@@ -190,6 +190,31 @@ async function main() {
     assert.deepEqual(await cards(page), ['Dm9', 'G9', 'Cmaj9', 'Am9'], 'an R&B progression drops into the song');
   });
 
+  await test('a saved song whose key was filled in automatically follows the chords when reopened; a typed key stays', async open => {
+    const page = await open(PHONE);
+    const ch = v => v.split(' ').map(value => ({ type: 'chord', value }));
+    const keyAfterOpening = async (id, projects) => {
+      await page.evaluate(([id, projects]) => { localStorage.setItem('crp-projects', JSON.stringify(projects)); localStorage.setItem('crp-active-project-id', id); }, [id, projects]);
+      await page.reload({ waitUntil: 'networkidle' }); await sleep(400);
+      return page.inputValue('#keyInput');
+    };
+    const now = Date.now();
+    // Saved by an earlier version, whose key guesser called this F minor: it is Eb major.
+    assert.equal(await keyAfterOpening('k-old', [{ id: 'k-old', name: 'Old', key: 'Fm', rows: [ch('Fm9 Bb13 Ebmaj9 Cm9')], updatedAt: now }]), 'Eb', 'old one-line song');
+    // The same with a second line (the song key is locked once a second line exists, but the automatic key is corrected first).
+    assert.equal(await keyAfterOpening('k-two', [{ id: 'k-two', name: 'Two', key: 'Fm', rows: [ch('Fm9 Bb13 Ebmaj9 Cm9'), ch('Abmaj7 Gm7 Fm7 Bb7')], updatedAt: now }]), 'Eb', 'old two-line song');
+    // With a Baby DAW chord part saved alongside (it keeps its own copy of the key).
+    assert.equal(await keyAfterOpening('k-parts', [{ id: 'k-parts', name: 'Parts', key: 'Fm', rows: [ch('Fm9 Bb13 Ebmaj9 Cm9')], parts: { items: [{ id: 'c1', type: 'chord', name: 'Chords 1', data: { rows: [ch('Fm9 Bb13 Ebmaj9 Cm9')], key: 'Fm' } }], activePartId: 'c1' }, updatedAt: now }]), 'Eb', 'old song with a Baby DAW part');
+    // A key the user typed (recorded, or one the earlier guesser would not have picked) is kept.
+    assert.equal(await keyAfterOpening('k-typed', [{ id: 'k-typed', name: 'Typed', key: 'Fm', keyAuto: false, rows: [ch('Fm9 Bb13 Ebmaj9 Cm9')], updatedAt: now }]), 'Fm', 'recorded as typed');
+    assert.equal(await keyAfterOpening('k-typed2', [{ id: 'k-typed2', name: 'Typed 2', key: 'G', rows: [ch('Fm9 Bb13 Ebmaj9 Cm9')], updatedAt: now }]), 'G', 'a key no guesser picked');
+    // Typing a key and reloading keeps it; the saved song records that it was typed.
+    await page.fill('#keyInput', 'Ab'); await page.dispatchEvent('#keyInput', 'input'); await sleep(1500);
+    await page.reload({ waitUntil: 'networkidle' }); await sleep(400);
+    assert.equal(await page.inputValue('#keyInput'), 'Ab');
+    assert.equal((await localProjects(page)).find(p => p.id === 'k-typed2')?.keyAuto, false);
+  });
+
   await test('Scale Rider offers colourful versions of each progression in the colours its style uses', async open => {
     const page = await open();
     await page.fill('#keyInput', 'C'); await page.dispatchEvent('#keyInput', 'input'); await page.dispatchEvent('#keyInput', 'change');

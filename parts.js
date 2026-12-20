@@ -331,10 +331,12 @@
   function normalizeSongKeyValue(raw){return String(raw||'').trim();}
   function syncSongKeyAcrossChordParts(raw){
     const key=normalizeSongKeyValue(raw);if(!key)return key;
+    // Whether Chord Rider filled the key in automatically (it then follows the chords) travels with it.
+    const snap=core.snapshot(),auto=normalizeSongKeyValue(snap?.key)===key&&!!snap?.keyAuto;
     for(const part of parts){
       if(part?.type!=='chord')continue;
       if(!part.data)part.data=core.snapshot();
-      part.data.key=key;
+      part.data.key=key;part.data.keyAuto=auto;
     }
     return key;
   }
@@ -3104,12 +3106,13 @@
     if(saved?.items?.length){parts=saved.items.map(normalizePart).filter(Boolean);activePartId=parts.some(p=>p.id===saved.activePartId)?saved.activePartId:(parts.find(p=>p.type==='chord')||parts[0]).id;}
     else {const first=chordPart('Chords 1',core.snapshot());parts=[first];activePartId=first.id;}
     for(const p of allVocalParts())adoptClipTakes(p);
-    const projectSongKey=normalizeSongKeyValue(project?.key)||normalizeSongKeyValue(core.snapshot()?.key)||normalizeSongKeyValue(parts.find(p=>p?.type==='chord'&&p.data?.key)?.data?.key);
+    // Chord Rider has just put this song's key in its Key box (an automatic key already follows the chords).
+    const projectSongKey=normalizeSongKeyValue(core.snapshot()?.key)||normalizeSongKeyValue(project?.key)||normalizeSongKeyValue(parts.find(p=>p?.type==='chord'&&p.data?.key)?.data?.key);
     if(projectSongKey)syncSongKeyAcrossChordParts(projectSongKey);
     const savedLoadedChordId=String(saved?.loadedChordPartId||'');
     let c=(savedLoadedChordId?parts.find(p=>p.type==='chord'&&String(p.id)===savedLoadedChordId):null)
       ||parts.find(p=>p.id===activePartId&&p.type==='chord')||parts.find(p=>p.type==='chord');
-    if(!c){c=chordPart('Chords 1',core.snapshot());parts.unshift(c);if(projectSongKey)c.data.key=projectSongKey;}
+    if(!c){c=chordPart('Chords 1',core.snapshot());parts.unshift(c);if(projectSongKey&&normalizeSongKeyValue(c.data.key)!==projectSongKey){c.data.key=projectSongKey;c.data.keyAuto=false;}}
     // v3.3.63 legacy repair: older saves did not record which chord part CRP was
     // displaying. If the saved project has top-level CRP rows but no loaded-part
     // id, use those rows for the chord part CRP is about to restore. This prevents

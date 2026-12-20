@@ -384,6 +384,30 @@
   // chord part. This fallback is used only before a song key has been established,
   // and it considers the whole committed progression instead of the first card.
   function inferredKey(){return inferKeyFromCards(allCards())||{root:'C',minor:false};}
+  function parseKeyText(text){
+    const raw=decapsChordText(String(text||'').trim()).replace(/♭/g,'b').replace(/♯/g,'#');
+    const m=raw.match(/^([A-Ga-g])([#b]?)(?:\s*(m|minor|maj|major))?$/i);if(!m)return null;
+    const root=m[1].toUpperCase()+m[2];if(!(root in NOTE_INDEX))return null;
+    const quality=(m[3]||'').toLowerCase();return{root,minor:quality==='m'||quality==='minor'};
+  }
+  const sameKey=(a,b)=>!!a&&!!b&&NOTE_INDEX[a.root]===NOTE_INDEX[b.root]&&!!a.minor===!!b.minor;
+  // Was a saved song's key filled in automatically (so it can still follow the chords) or typed by the user?
+  // Songs saved before this was recorded count as automatic when their key is what the earlier key guesser
+  // would have picked from their chords.
+  function savedKeyWasAuto(p){
+    if(!String(p?.key||'').trim())return true;
+    if(typeof p.keyAuto==='boolean')return p.keyAuto;
+    // The key was guessed from the first line (later lines lock it), or from every line.
+    const rows=Array.isArray(p.rows)?p.rows:[],typed=parseKeyText(p.key);
+    return [(rows[0]||[]),rows.flat()].some(cards=>sameKey(inferKeyFromCards(cards.filter(Boolean),{legacy:true}),typed));
+  }
+  // Put a saved key in the Key box (after state.rows is loaded). An automatic key follows the chords as the
+  // key guesser improves (Fm9 Bb13 Ebmaj9 Cm9 is Eb, not Fm); a typed key is kept as typed.
+  function applySavedKey(src,{typed=false}={}){
+    const el=$('keyInput');if(!el)return;
+    el.value=src?.key||'';el.dataset.autoKey=!typed&&savedKeyWasAuto(src||{})?'1':'0';
+    if(el.dataset.autoKey==='1'&&src?.key){const k=inferKeyFromCards(state.rows.flat().filter(Boolean));if(k&&!sameKey(k,parseKeyText(src.key)))el.value=k.root+(k.minor?'m':'');}
+  }
   function enteredKey(){
     const el=$('keyInput');if(!el)return null;
     const raw=decapsChordText(el.value.trim()).replace(/♭/g,'b').replace(/♯/g,'#');if(!raw)return null;
@@ -439,7 +463,7 @@
     const core=new Set([0,3,4,6,7,8,sev].filter(x=>x!=null&&(x===0||low.has(x)||x===sev)));
     return {triad:triad??q,seventh:name??triad??q,colour:triad==null?[]:ivs.filter(i=>!core.has(i)).map(i=>i%12)};
   }
-  function inferKeyFromCards(cards){
+  function inferKeyFromCards(cards,{legacy=false}={}){
     if(!cards.length)return null;
     const first=cards[0];
     // Name the detected key in the same accidental style the user typed (Bb, not A#).
@@ -469,7 +493,7 @@
           const c=parseChord(card.value);if(!c)continue;
           // 9th, 11th and 13th chords count as the 7th chord they grow from (Fm9 = Fm7, Bb13 = Bb7,
           // Ebmaj9 = Ebmaj7), and each colour note outside the key counts against it.
-          const rootPc=NOTE_INDEX[c.root],basic=basicChordQuality(c.quality);
+          const rootPc=NOTE_INDEX[c.root],basic=legacy?{triad:c.quality,seventh:c.quality,colour:[]}:basicChordQuality(c.quality);
           if(family.has(rootPc+':'+c.quality)||family.has(rootPc+':'+basic.seventh)||family.has(rootPc+':'+basic.triad)&&basic.seventh===basic.triad)score+=6;
           else if(scalePcs.has(rootPc))score+=1;
           else score-=6;
@@ -1634,7 +1658,7 @@
     return (h2>>>0).toString(36)+(h1>>>0).toString(36);
   }
   const FINGERPRINT_SKIP=new Set(['updatedAt','createdAt','rev','beatMakerUpdatedAt']);
-  const CONTENT_SKIP=new Set([...FINGERPRINT_SKIP,...TRANSPORT_FIELDS]);
+  const CONTENT_SKIP=new Set([...FINGERPRINT_SKIP,...TRANSPORT_FIELDS,'keyAuto']);
   function projectFingerprint(p){return p?hashString(stableJson(p,FINGERPRINT_SKIP)):'';}
   // Same, but ignoring BPM/key/capo/octave/transpose, which Song Rider Pro shares live.
   function contentFingerprint(p){return p?hashString(stableJson(p,CONTENT_SKIP)):'';}
@@ -2119,7 +2143,7 @@
       if(Array.isArray(loaded?.data?.rows))canonicalRows=loaded.data.rows;
     }
     const rowsCopy=JSON.parse(JSON.stringify(canonicalRows||[[]]));
-    return{id:id||newProjectId(),name,updatedAt:Date.now(),archived:!!existing?.archived,instrument:state.instrument,mode:state.mode,sound:state.sound,octave:state.octave,capo:state.capo,neck:state.neck,transpose:state.transpose,rows:rowsCopy,bpm:clampBpm($('bpmInput').value),beats:+$('beatsSelect').value||4,loop:$('loopToggle').checked,notes:$('notesEditor').innerHTML,key:$('keyInput').value.trim(),beatMaker:liveBeat||existing?.beatMaker,beatMakerUpdatedAt:window.CRPBeatMaker?.getUpdatedAt?.()||existing?.beatMakerUpdatedAt||0,parts:partsPayload,scaleRider:window.ScaleRider?.capture?.()||null};
+    return{id:id||newProjectId(),name,updatedAt:Date.now(),archived:!!existing?.archived,instrument:state.instrument,mode:state.mode,sound:state.sound,octave:state.octave,capo:state.capo,neck:state.neck,transpose:state.transpose,rows:rowsCopy,bpm:clampBpm($('bpmInput').value),beats:+$('beatsSelect').value||4,loop:$('loopToggle').checked,notes:$('notesEditor').innerHTML,key:$('keyInput').value.trim(),keyAuto:$('keyInput').dataset.autoKey==='1'&&!!$('keyInput').value.trim(),beatMaker:liveBeat||existing?.beatMaker,beatMakerUpdatedAt:window.CRPBeatMaker?.getUpdatedAt?.()||existing?.beatMakerUpdatedAt||0,parts:partsPayload,scaleRider:window.ScaleRider?.capture?.()||null};
   }
 
   async function saveProject(){
@@ -2206,7 +2230,7 @@
     if(!asDraft){try{localStorage.setItem(ACTIVE_PROJECT_KEY,String(p.id));}catch{}}
     state.instrument=normalizeInstrument(p.instrument);state.mode=p.mode||'chord';state.sound=(SOUNDS[state.instrument]||SOUNDS.piano).some(x=>x[0]===p.sound)?p.sound:SOUNDS[state.instrument][0][0];state.octave=p.octave||0;state.capo=p.capo||0;state.neck=['open','triad','barre','power','shell','inversion','color'].includes(p.neck)?p.neck:'open';state.transpose=!!p.transpose;
     state.rows=JSON.parse(JSON.stringify(p.rows||[(p.chords||[]).map(v=>({type:'chord',value:v}))]));if(!state.rows.length)state.rows=[[]];state.selectedRow=0;
-    $('projectName').value=p.name||'';$('bpmInput').value=clampBpm(p.bpm);$('beatsSelect').value=p.beats||4;$('loopToggle').checked=p.loop!==false;$('notesEditor').innerHTML=p.notes||'';$('capoSelect').value=state.capo;$('neckSelect').value=state.neck;$('keyInput').value=p.key||'';$('keyInput').dataset.autoKey=p.key?'0':'1';
+    $('projectName').value=p.name||'';$('bpmInput').value=clampBpm(p.bpm);$('beatsSelect').value=p.beats||4;$('loopToggle').checked=p.loop!==false;$('notesEditor').innerHTML=p.notes||'';$('capoSelect').value=state.capo;$('neckSelect').value=state.neck;applySavedKey(p,{typed:!!shared});
     renderAll();syncBuildInput();autoPopulateKeyFromEntry();
     window.CRPBeatMaker?.loadProject?.(p);window.CRPParts?.loadProject?.(p);window.ScaleRider?.loadProject?.(p);
     noteEditorBase(asDraft?null:stored);undoHistory.reset();
@@ -2237,7 +2261,7 @@
     if(document.activeElement!==$('bpmInput'))$('bpmInput').value=clampBpm(p.bpm);
     state.capo=Number(p.capo)||0;state.octave=Number(p.octave)||0;state.transpose=!!p.transpose;
     $('capoSelect').value=String(state.capo);
-    if(document.activeElement!==$('keyInput')){$('keyInput').value=p.key||'';$('keyInput').dataset.autoKey=p.key?'0':'1';}
+    if(document.activeElement!==$('keyInput')){$('keyInput').value=p.key||'';$('keyInput').dataset.autoKey=savedKeyWasAuto(p)?'1':'0';}
     renderAll();window.CRPParts?.syncCoreLive?.();
   }
 
@@ -3026,7 +3050,7 @@
   // The shared link map and handoff snapshot above are consumed directly by song-rider/app.js.
 
   function coreSnapshot(){
-    return JSON.parse(JSON.stringify({instrument:state.instrument,mode:state.mode,sound:state.sound,octave:state.octave,capo:state.capo,neck:state.neck,transpose:state.transpose,rows:state.rows,key:$('keyInput').value.trim()}));
+    return JSON.parse(JSON.stringify({instrument:state.instrument,mode:state.mode,sound:state.sound,octave:state.octave,capo:state.capo,neck:state.neck,transpose:state.transpose,rows:state.rows,key:$('keyInput').value.trim(),keyAuto:$('keyInput').dataset.autoKey==='1'&&!!$('keyInput').value.trim()}));
   }
   function coreApply(snapshot){
     if(!snapshot)return;
@@ -3036,7 +3060,7 @@
     state.octave=Number(snapshot.octave)||0;state.capo=Number(snapshot.capo)||0;
     state.neck=['open','triad','barre','power','shell','inversion','color'].includes(snapshot.neck)?snapshot.neck:'open';
     state.transpose=!!snapshot.transpose;state.rows=JSON.parse(JSON.stringify(snapshot.rows||[[]]));if(!state.rows.length)state.rows=[[]];state.selectedRow=0;
-    $('capoSelect').value=String(state.capo);$('neckSelect').value=state.neck;$('keyInput').value=snapshot.key||'';$('keyInput').dataset.autoKey=snapshot.key?'0':'1';
+    $('capoSelect').value=String(state.capo);$('neckSelect').value=state.neck;applySavedKey(snapshot);
     state.player=null;state.playerName='';renderAll();syncBuildInput();autoPopulateKeyFromEntry();
   }
   function coreNotesFor(card,snapshot){

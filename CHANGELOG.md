@@ -63,6 +63,9 @@
   Scale Rider now has 1,954 progressions, each playable in all 12 keys.
 - **Key detection**: 9th, 11th and 13th chords count as the 7th chords they grow from, so
   `Fm9 Bb13 EbMaj9 Cm9` (ii9–V13–Imaj9–vi9) is read as Eb major, not F minor.
+- **Saved songs keep an automatic key automatic**: a key Chord Rider filled in by itself is saved as automatic,
+  so reopening the song (or its Baby DAW parts) lets it follow the chords. Songs saved earlier whose key was
+  guessed as F minor for `Fm9 Bb13 Ebmaj9 Cm9` now open in Eb. A key you typed is never changed.
 - **Chords that fit** also suggests 9ths, 11ths, 13ths, 6/9 and 7sus4 chords in the key (and V7b9 in minor keys).
 - **Song Rider AutoScroll**: pausing right after tapping a line, then scrolling to another line, now resumes on
   the line scrolled to (it used to go back to the tapped line if the page was still gliding to it).
