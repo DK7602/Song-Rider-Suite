@@ -59,6 +59,8 @@
   and loop guide lines used to make it scroll even with two tracks).
 - **No blank band above the tracks** in a song without a vocal track (an empty "No vocal tracks yet" box sat
   there; the Track Effects panel and every track's ⋮ menu show how to add one).
+- **The timeline ends at the last track.** Below it the skin's own background shows instead of an empty grid,
+  and the grid, playhead and START / loop lines stop at the last track. New tracks fill the space as you add them.
 - **Holding a track's title opens its menu** instead of starting a reorder, so a long touch while scrolling no
   longer moves tracks by accident. The Drums title has a menu too.
 - **Move Track** (in the track menu): the title box glows gold; drag it up or down and let go. Tap elsewhere to cancel.

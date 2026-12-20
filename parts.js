@@ -4901,8 +4901,8 @@
     wireVoxTransportDrag();wireVoxPlayheadDrag();wireVoxSongLocatorDrag('voxSongStartLocator','start');wireVoxSongLocatorDrag('voxSongEndLocator','end');
     const voxScroller=$('voxTimelineScroller');if(voxScroller){
       // Guide lines end at the bottom of the visible timeline; the corner above the track titles takes the ruler's colours.
-      const fitView=()=>{voxScroller.style.setProperty('--vox-view-h',`${Math.max(0,voxScroller.clientHeight)}px`);const ruler=$('voxRuler');if(ruler){const cs=getComputedStyle(ruler);voxScroller.style.setProperty('--vox-corner-bg',cs.backgroundImage&&cs.backgroundImage!=='none'?`${cs.backgroundImage}, ${cs.backgroundColor}`:cs.backgroundColor);voxScroller.style.setProperty('--vox-corner-line',cs.borderBottomColor);}};
-      fitView();if(window.ResizeObserver)new ResizeObserver(fitView).observe(voxScroller);
+      const fitView=()=>{const inner=$('voxTimelineInner');voxScroller.style.setProperty('--vox-view-h',`${Math.max(0,Math.min(voxScroller.clientHeight,inner?inner.offsetHeight:Infinity))}px`);const ruler=$('voxRuler');if(ruler){const cs=getComputedStyle(ruler);voxScroller.style.setProperty('--vox-corner-bg',cs.backgroundImage&&cs.backgroundImage!=='none'?`${cs.backgroundImage}, ${cs.backgroundColor}`:cs.backgroundColor);voxScroller.style.setProperty('--vox-corner-line',cs.borderBottomColor);}};
+      fitView();if(window.ResizeObserver){const ro=new ResizeObserver(fitView);ro.observe(voxScroller);if($('voxTimelineInner'))ro.observe($('voxTimelineInner'));}
       new MutationObserver(fitView).observe(document.documentElement,{attributes:true,attributeFilter:['data-skin','data-skin-choice']});
       /* Cubase-style follow behavior: Track Master starts in AutoScroll, then any direct timeline tap, wheel, or horizontal/vertical swipe hands control back to the user. */
       voxScroller.addEventListener('pointerdown',()=>{if(voxAutoScroll)disableVoxAutoScroll();},{passive:true});

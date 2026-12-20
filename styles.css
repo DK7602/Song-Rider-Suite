@@ -4890,3 +4890,7 @@ html:is([data-skin-choice*="light"],[data-skin-choice="studio-pastel"],[data-ski
 .vox-daw-bar.is-dragging .vox-daw-chip{cursor:grabbing;opacity:.7;}
 .vox-daw-bar button{min-height:32px;padding:5px 10px!important;border-radius:8px!important;}
 .vox-daw-bar .vox-daw-close{min-width:32px;padding:5px 8px!important;}
+/* v3.4.69 — Below the last track the timeline ends: the skin's own background shows there (no empty grid),
+   and the grid, playhead and START/loop lines stop at the last track. */
+#voxTimelineScroller.vox-timeline-scroller{background:transparent!important;}
+#voxTimelineInner.vox-timeline-inner{min-height:0!important;}

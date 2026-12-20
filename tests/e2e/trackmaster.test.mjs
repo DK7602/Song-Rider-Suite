@@ -166,8 +166,9 @@ for (const dev of which) {
   await run('a song with no vocal track has no blank band above its tracks', async (h, page) => {
     await page.evaluate(() => { const cap = window.CRPParts.capture(); cap.items = cap.items.filter(p => p.type !== 'vocal'); window.CRPParts.loadProject({ parts: cap }); });
     await page.waitForTimeout(300); await page.evaluate(() => window.CRPParts.openTrackMaster()); await page.waitForTimeout(500);
-    const r = await page.evaluate(() => { const t = document.getElementById('voxTracks'), first = t.firstElementChild, ruler = document.getElementById('voxRuler').getBoundingClientRect(); return { first: first?.dataset?.voxTrackKey || first?.className || 'none', gap: Math.round(first.getBoundingClientRect().top - ruler.bottom), rows: t.children.length }; });
-    return { ok: r.first === 'part:chord-1' && r.gap <= 2 && r.rows === 3, note: JSON.stringify(r) };
+    const r = await page.evaluate(() => { const t = document.getElementById('voxTracks'), first = t.firstElementChild, ruler = document.getElementById('voxRuler').getBoundingClientRect(); const inner = document.getElementById('voxTimelineInner'), ph = document.getElementById('voxPlayhead'), sc = document.getElementById('voxTimelineScroller'); return { first: first?.dataset?.voxTrackKey || first?.className || 'none', gap: Math.round(first.getBoundingClientRect().top - ruler.bottom), rows: t.children.length, gridPastTracks: Math.round(inner.getBoundingClientRect().bottom - t.getBoundingClientRect().bottom), playheadPastTracks: Math.round(ph.getBoundingClientRect().bottom - t.getBoundingClientRect().bottom), scrollerBg: getComputedStyle(sc).backgroundColor }; });
+    // Below the last track the skin's background shows: no grid, playhead or timeline colour there.
+    return { ok: r.first === 'part:chord-1' && r.gap <= 2 && r.rows === 3 && r.gridPastTracks <= 2 && r.playheadPastTracks <= 2 && r.scrollerBg === 'rgba(0, 0, 0, 0)', note: JSON.stringify(r) };
   });
   await run('long-press a track title: menu with Move Track + Drag to DAW; Move Track drags it to a new place', async (h, page) => {
     const order = () => page.evaluate(() => [...document.querySelectorAll('#voxTracks > .vox-track-row[data-vox-track-key]')].map(r => r.dataset.voxTrackKey).join(','));
