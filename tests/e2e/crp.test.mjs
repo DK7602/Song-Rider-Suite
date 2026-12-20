@@ -154,6 +154,8 @@ async function main() {
     await build(page, 'Fm9, Bb13, EbMaj9, Cm9');
     assert.equal(await page.textContent('#status'), '');
     assert.deepEqual(await cards(page), ['Fm9', 'Bb13', 'Ebmaj9', 'Cm9']);
+    // ii9–V13–Imaj9–vi9 is in Eb major (the 9ths and 13th count as the 7th chords they grow from), not F minor.
+    assert.equal(await page.inputValue('#keyInput'), 'Eb');
     await addLine(page, 'Dm11 G13 Cmaj13 C6/9 C69 Am7(b5) Cm(maj7) G7alt Bbmaj9#11 F13sus4 E7b13 CM13 Gsus');
     assert.equal(await page.textContent('#status'), '');
     assert.deepEqual((await cards(page)).slice(4), ['Dm11', 'G13', 'Cmaj13', 'C6/9', 'C6/9', 'Am7b5', 'CmMaj7', 'G7alt', 'Bbmaj9#11', 'F13sus4', 'E7b13', 'Cmaj13', 'Gsus4']);
@@ -186,6 +188,27 @@ async function main() {
     await page.click('.sr-prog [data-add]');
     await sleep(600);
     assert.deepEqual(await cards(page), ['Dm9', 'G9', 'Cmaj9', 'Am9'], 'an R&B progression drops into the song');
+  });
+
+  await test('Scale Rider offers colourful versions of each progression in the colours its style uses', async open => {
+    const page = await open();
+    await page.fill('#keyInput', 'C'); await page.dispatchEvent('#keyInput', 'input'); await page.dispatchEvent('#keyInput', 'change');
+    const rows = async (g, s) => {
+      await page.evaluate(() => window.ScaleRider.open()); await page.click(`[data-g="${g}"]`); await page.click(`[data-s="${s}"]`); await page.waitForSelector('.sr-prog');
+      const r = await page.$$eval('.sr-prog', els => els.map(e => [e.querySelector('.sr-prog-meta').textContent.split(' • ').pop(), e.querySelector('.sr-prog-chords').textContent]));
+      await page.keyboard.press('Escape'); return r;
+    };
+    const jazz = await rows('Jazz', 'Standards');
+    assert.deepEqual(jazz.slice(0, 4), [['Core', 'Dm7 • G7 • Cmaj7'], ['9th color', 'Dm9 • G9 • Cmaj9'], ['13th color', 'Dm11 • G13 • C6/9'], ['Altered', 'Dm9 • G7alt • Cmaj9']]);
+    const pop = await rows('Pop', 'Contemporary');
+    assert.deepEqual(pop.slice(0, 5).map(r => r[0]), ['Core', '7th color', 'Color', 'Add9 & sus', '9th color'], 'the written progression and the older versions stay first');
+    assert.deepEqual(pop[3], ['Add9 & sus', 'Cadd9 • Gsus4 • Am7 • Fmaj7']);
+    const trap = await rows('Rap', 'Trap');
+    assert.ok(trap.some(r => r[0] === 'Dark color' && r[1] === 'Amadd9 • Fmaj7#11 • Cmaj7 • G6'), JSON.stringify(trap.slice(0, 5)));
+    const blues = await rows('Blues', 'Chicago Blues');
+    assert.ok(blues.some(r => r[0] === '9th & 13th' && r[1] === 'C9 • F13 • G7#9 • C9'), JSON.stringify(blues));
+    // Punk stays in power chords and plain triads.
+    assert.ok((await rows('Rock', 'Punk')).every(r => ['Core', '7th color', 'Color'].includes(r[0])));
   });
 
   await test('Scale Rider plays major progressions in the relative major of a minor key', async open => {

@@ -162,7 +162,57 @@ function degreeChord(token,k){
  return root+romanQuality(roman,suffix);
 }
 function resolve(formula,k){const tokens=String(formula||'').split('-').filter(Boolean),chords=tokens.map(t=>degreeChord(t,k));return chords.length===tokens.length&&chords.every(Boolean)?chords:[]}
-function variants(formulas){const out=[];for(const f of formulas){out.push({formula:f,label:'Core'});if(!/[0-9]/.test(f)){out.push({formula:f.replace(/\bI\b/g,'Imaj7').replace(/\bIV\b/g,'IVmaj7').replace(/\bi\b/g,'i7').replace(/\biv\b/g,'iv7').replace(/\bV\b/g,'V7'),label:'7th color'});out.push({formula:f.replace(/\bI\b/g,'Iadd9').replace(/\bi\b/g,'i9'),label:'Color'});}}return out}
+// Colourful versions of every progression, in the colours each style really uses: 9ths, 11ths and 13ths
+// for R&B, soul, funk, gospel and jazz; altered dominants (b9, #9, #11, b13, alt) for jazz, neo-soul and
+// gospel; add9 and sus chords for pop, worship, folk and rock; 9ths and #9s for blues; darker add9,
+// maj7#11 and b9 colours for trap, drill and EDM. The written progression always comes first.
+const COLOR_LABEL={'9':'9th color','13':'13th color',alt:'Altered',add9:'Add9 & sus',dark:'Dark color',blues:'9th & 13th'};
+const C_JAZZ=['9','13','alt'],C_SOUL=['9','13'],C_POP=['add9','9'],C_DARK=['dark','9'];
+const COLOR_STYLES={
+ Country:{'*':['add9']},Cultural:{Latin:['9'],African:['add9']},
+ EDM:{House:C_SOUL,'Future Bass':C_POP,'*':C_DARK},Metal:{Progressive:['dark']},
+ Pop:{'*':C_POP},Rap:{'Boom Bap':C_SOUL,'G-Funk':C_SOUL,'Lo-Fi':C_SOUL,'*':C_DARK},
+ Worship:{Gospel:C_JAZZ,'Black Gospel':C_JAZZ,'Urban Gospel':C_JAZZ,'Gospel Choir':C_JAZZ,'Traditional Hymns':['add9'],'*':C_POP},
+ Rock:{Classic:['add9'],Alternative:['add9'],Indie:['add9'],Progressive:['add9','9'],'Pop Punk':['add9']},
+ 'R&B':{'Neo-Soul':C_JAZZ,'Alternative R&B':C_JAZZ,'*':C_SOUL},Soul:{'*':C_SOUL},Funk:{'*':C_SOUL},Jazz:{'*':C_JAZZ},
+ Blues:{'*':['blues']},Reggae:{'Lovers Rock':C_SOUL,'*':['9']},Folk:{'*':['add9']},
+ Latin:{Reggaeton:C_DARK,'Latin Pop':C_POP,'*':['9']},Afrobeats:{Highlife:['add9'],'*':C_SOUL}
+};
+function colorLevels(g,s){const m=COLOR_STYLES[g]||{};return m[s]||m['*']||[]}
+// Per level, key quality and chord kind (M major, D dominant, m minor, h half-diminished): the new
+// suffix for each degree ('*' = any other degree). "sus4" on a written 7th chord becomes 7sus4.
+const H={'*':'m7b5'},H11={'*':'m11b5'};
+const COLOR_MAP={
+ '9':{maj:{M:{I:'maj9',IV:'maj9',bVI:'maj9',bIII:'maj9',bVII:'add9',bII:'maj7','*':'add9'},D:{V:'9',II:'9',III:'7b9',VI:'7b9',VII:'7b9','*':'9'},m:{ii:'9',vi:'9',iv:'9',i:'9','*':'7'},h:H},
+      min:{M:{bIII:'maj9',bVI:'maj9',bVII:'add9',bII:'maj7',I:'maj9','*':'add9'},D:{V:'7b9',III:'7b9',VI:'7b9',VII:'7b9','*':'9'},m:{i:'9',iv:'9','*':'7'},h:H}},
+ '13':{maj:{M:{I:'6/9',IV:'maj7#11',bVI:'maj7#11',bIII:'maj9',bVII:'13',bII:'maj7#11','*':'add9'},D:{III:'7b13',VI:'7b13',VII:'7b13','*':'13'},m:{ii:'11',vi:'11',iv:'6',i:'11','*':'7'},h:H11},
+       min:{M:{bIII:'maj9',bVI:'maj7#11',bVII:'13',bII:'maj7#11',I:'6/9','*':'add9'},D:{V:'7b9b13',III:'7b13',VI:'7b13',VII:'7b13','*':'13'},m:{i:'11',iv:'11','*':'7'},h:H11}},
+ alt:{maj:{D:{V:'7alt',II:'7#11',III:'7#9',VI:'7b9#5',VII:'7#9',I:'13b9',IV:'9#11',bVII:'9#11',bVI:'9#11','*':'7b9'}},
+      min:{D:{V:'7alt',II:'7#11',III:'7#9',VI:'7b9#5',VII:'7#9',IV:'9#11',bVII:'9#11',bVI:'9#11','*':'7b9'}}},
+ add9:{maj:{M:{I:'add9',IV:'maj7',bVI:'maj7',bII:'maj7','*':'add9'},D:{V:'sus4',bVII:'add9','*':'7'},m:{i:'add9','*':'7'},h:H},
+       min:{M:{bVI:'maj7',bII:'maj7','*':'add9'},D:{IV:'add9',bVII:'add9','*':'7'},m:{i:'add9','*':'7'},h:H}},
+ dark:{maj:{M:{I:'add9',IV:'maj7',bVI:'maj7#11',bII:'maj7','*':'add9'},D:{V:'sus4','*':'7'},m:{i:'add9','*':'7'},h:H},
+       min:{M:{bIII:'maj7',bVI:'maj7#11',bVII:'6',bII:'maj7',I:'maj7','*':'add9'},D:{V:'7b9',III:'7b9',VI:'7b9',VII:'7b9','*':'9'},m:{i:'add9',iv:'9','*':'7'},h:H}},
+ blues:{maj:{M:{I:'9',IV:'13',bVI:'9',bVII:'9',bIII:'9','*':'add9'},D:{I:'9',IV:'13',V:'7#9',VI:'7b9',III:'7b9','*':'9'},m:{ii:'9',iv:'9',i:'9','*':'7'},h:H},
+        min:{M:{bVI:'9',bIII:'maj7',bVII:'9','*':'add9'},D:{V:'7#9','*':'9'},m:{i:'9',iv:'9','*':'7'},h:H}}
+};
+const MAJ_FAMILY=['','maj7','maj9','add9','6','6/9','maj13'],DOM_FAMILY=['7','9','13'],MIN_FAMILY=['','7','9','11','add9'];
+function colorToken(token,level,minor){
+ const m=String(token).match(/^(b|#)?(VII|VI|IV|III|II|V|I|vii|vi|iv|iii|ii|v|i)(.*)$/);if(!m)return token;
+ const acc=m[1]||'',roman=m[2],suf=m[3]||'',up=roman!==roman.toLowerCase(),deg=acc+roman;
+ let kind=null;
+ if(up&&MAJ_FAMILY.includes(suf))kind='M';else if(up&&DOM_FAMILY.includes(suf))kind='D';
+ else if(!up&&MIN_FAMILY.includes(suf))kind='m';else if(!up&&/^m(7|9|11)b5$/.test(suf))kind='h';
+ if(!kind)return token;
+ // Major chords on V, II, III, VI and VII (and IV in a minor key) act as dominants.
+ if(kind==='M'&&!acc&&(['V','II','III','VI','VII'].includes(roman)||minor&&roman==='IV'))kind='D';
+ const levels=level==='alt'&&kind!=='D'?'9':level,table=COLOR_MAP[levels]?.[minor?'min':'maj']?.[kind];if(!table)return token;
+ let next=table[deg]??table['*'];if(next==null)return token;
+ if(next==='sus4'&&/7|9|13/.test(suf))next='7sus4';
+ return acc+roman+next;
+}
+function colorFormula(formula,level){const minor=formulaMinor(formula);return String(formula).split('-').map(t=>colorToken(t,level,minor)).join('-')}
+function variants(formulas,g='',s=''){const out=[],seen=new Set(formulas);for(const f of formulas){out.push({formula:f,label:'Core'});if(!/[0-9]/.test(f)){out.push({formula:f.replace(/\bI\b/g,'Imaj7').replace(/\bIV\b/g,'IVmaj7').replace(/\bi\b/g,'i7').replace(/\biv\b/g,'iv7').replace(/\bV\b/g,'V7'),label:'7th color'});out.push({formula:f.replace(/\bI\b/g,'Iadd9').replace(/\bi\b/g,'i9'),label:'Color'});}out.forEach(x=>seen.add(x.formula));for(const level of colorLevels(g,s)){const c=colorFormula(f,level);if(seen.has(c))continue;seen.add(c);out.push({formula:c,label:COLOR_LABEL[level]});}}return out}
 // Modal pages. Focus moves into the dialog, Tab stays inside it, Escape closes it,
 // and focus returns to the button that opened Scale Rider.
 let srTrigger=null;
@@ -194,7 +244,7 @@ function progressionId(g,s,f){return `${g}|${s}|${f}`}
 // The song key's scale (major or natural minor), numbered 1–7, shown beside the Scales button.
 function keyNotesHtml(k){if(!k)return '';const name=k.minor?'Natural Minor Scale (Aeolian Mode)':'Major Scale (Ionian Mode)',notes=scaleNotes(k.root,SCALES[name],name);return `<div class="sr-key-notes" role="list" aria-label="Notes in ${displayKey(k)}" title="${displayKey(k)}: ${notes.map((n,i)=>`${i+1} ${n}`).join(', ')}">${notes.map((n,i)=>`<span class="sr-key-note" role="listitem"><small>${i+1}</small><b>${n}</b></span>`).join('')}</div>`}
 function progressionRow(g,s,it,songKey,F,onFavorite){const k=resolveKey(it.formula,songKey),chords=resolve(it.formula,k),id=progressionId(g,s,it.formula),row=document.createElement('div');row.className='sr-prog';row.innerHTML=`<button class="sr-prog-main" data-add><div class="sr-prog-chords">${chords.join(' • ')}</div><div class="sr-prog-meta">${keyLabel(k)} • ${it.formula} • ${it.label}</div></button><button class="sr-icon" data-play title="Audition full progression" aria-label="Audition full progression">▶</button><button class="sr-icon sr-star ${F[id]?'is-fav':''}" data-star title="Favorite" aria-label="Favorite">${F[id]?'★':'☆'}</button>`;row.querySelector('[data-add]').onclick=()=>{const hadKey=!!key(),ok=window.CRPCore.addProgressionLine(chords,hadKey?songKey:k);if(ok){window.CRPCore.status(`${g} • ${s} • ${keyLabel(k)} progression added as a new line.`);if(!hadKey&&key())setTimeout(()=>progressionsPage(g,s),0)}};row.querySelector('[data-play]').onclick=()=>window.CRPCore.auditionProgression(chords);row.querySelector('[data-star]').onclick=()=>{const x=favs();if(x[id])delete x[id];else x[id]={g,s,f:it.formula};saveFavs(x);onFavorite?.()};return row}
-function progressionsPage(g,s){const selected=key(),items=variants(GENRES[g][s]);const note=selected?`${displayKey(selected)} • Tap the progression to add it as a new CRP line. ▶ auditions every chord in order.`:'No Key selected • Showing this style in every key. Tap a progression to add it and set that key. ▶ auditions every chord in order.';const l=layer(`${g} • ${s}`,`<div class="sr-toolbar"><button id="srFav">★ Favorites</button><button id="srScales">Scales</button>${keyNotesHtml(selected)}</div><p class="subtle">${note}</p><div class="sr-prog-list"></div>`,()=>subPicker(g)),box=l.querySelector('.sr-prog-list');
+function progressionsPage(g,s){const selected=key(),items=variants(GENRES[g][s],g,s);const note=selected?`${displayKey(selected)} • Tap the progression to add it as a new CRP line. ▶ auditions every chord in order.`:'No Key selected • Showing this style in every key. Tap a progression to add it and set that key. ▶ auditions every chord in order.';const l=layer(`${g} • ${s}`,`<div class="sr-toolbar"><button id="srFav">★ Favorites</button><button id="srScales">Scales</button>${keyNotesHtml(selected)}</div><p class="subtle">${note}</p><div class="sr-prog-list"></div>`,()=>subPicker(g)),box=l.querySelector('.sr-prog-list');
  const render=()=>{const F=favs();box.innerHTML='';if(selected){items.forEach(it=>box.appendChild(progressionRow(g,s,it,selected,F,render)));return;}ALL_PCS.forEach(pc=>{const h=document.createElement('h3');h.className='sr-key-group-title';h.textContent=pcHeading(pc);box.appendChild(h);items.forEach(it=>box.appendChild(progressionRow(g,s,it,keyAt(pc,formulaMinor(it.formula)),F,render)))});};render();l.querySelector('#srFav').onclick=()=>favoritesPage(()=>progressionsPage(g,s));l.querySelector('#srScales').onclick=()=>scalesPage(()=>progressionsPage(g,s))}
 function favoritesPage(onBack=()=>genrePicker()){const F=favs(),items=Object.values(F),selected=key(),groups={};items.forEach(x=>(groups[x.g]??=[]).push(x));const l=layer('★ Scale Rider Favorites',`<div class="sr-toolbar"><button id="srGenres">Genres</button><button id="srScales">Scales</button>${keyNotesHtml(selected)}</div><p class="subtle">${selected?`${displayKey(selected)} • Favorites are narrowed to the selected key.`:'No Key selected • Favorites are shown in every key.'}</p><div id="srFavList"></div>`,onBack),box=l.querySelector('#srFavList');if(!items.length)box.innerHTML='<p>No favorites yet. Tap ☆ beside any progression to save it here.</p>';Object.keys(groups).sort().forEach(g=>{const h=document.createElement('h3');h.className='sr-genre-title';h.textContent=g;box.appendChild(h);groups[g].sort((a,b)=>a.s.localeCompare(b.s)).forEach(x=>{const keys=selected?[selected]:ALL_PCS.map(pc=>keyAt(pc,formulaMinor(x.f)));keys.forEach(songKey=>{const kk=resolveKey(x.f,songKey),chords=resolve(x.f,kk),r=document.createElement('div');r.className='sr-prog';r.innerHTML=`<button class="sr-prog-main"><div class="sr-prog-chords">${chords.join(' • ')}</div><div class="sr-prog-meta">${keyLabel(kk)} • ${x.s} • ${x.f}</div></button><button class="sr-icon" title="Audition full progression" aria-label="Audition full progression">▶</button><button class="sr-icon sr-star is-fav" title="Remove favorite" aria-label="Remove favorite">★</button>`;r.children[0].onclick=()=>{const hadKey=!!key(),ok=window.CRPCore.addProgressionLine(chords,hadKey?songKey:kk);if(ok&&!hadKey&&key())setTimeout(()=>favoritesPage(onBack),0)};r.children[1].onclick=()=>window.CRPCore.auditionProgression(chords);r.children[2].onclick=()=>{const z=favs();delete z[progressionId(x.g,x.s,x.f)];saveFavs(z);favoritesPage(onBack)};box.appendChild(r)})})});l.querySelector('#srGenres').onclick=genrePicker;l.querySelector('#srScales').onclick=()=>scalesPage(()=>favoritesPage(onBack))}
 function parseKey(raw){const m=String(raw).trim().replace(/♭/g,'b').replace(/♯/g,'#').match(/^([A-Ga-g])([#b]?)\s*(m|minor)?$/i);if(!m)return null;const root=m[1].toUpperCase()+m[2];return root in NI?{root,minor:!!m[3]}:null}
@@ -218,7 +268,7 @@ function auditCatalog(){
  const problems=[],core=window.CRPCore,total={formulas:0,progressions:0,scales:0};
  Object.entries(GENRES).forEach(([g,styles])=>{
    Object.entries(styles).forEach(([st,formulas])=>{
-     variants(formulas).forEach(it=>{
+     variants(formulas,g,st).forEach(it=>{
        total.formulas++;
        ALL_PCS.forEach(pc=>{
          total.progressions++;

@@ -430,6 +430,15 @@
     return bad;
   }
 
+  // The triad and 7th chord a chord is built on, and the colour notes above them (as intervals).
+  function basicChordQuality(q){
+    const ivs=QUALITY[q]||[0,4,7],low=new Set(ivs.filter(i=>i<12));
+    const triad=low.has(3)&&low.has(6)?'dim':low.has(4)&&low.has(8)&&!low.has(7)?'aug':low.has(3)&&low.has(7)?'m':low.has(4)&&low.has(7)?'':null;
+    const sev=q==='dim7'?9:low.has(11)?11:low.has(10)?10:null;
+    const name=triad==null?null:sev==null?triad:({'m:10':'m7','m:11':'mMaj7',':10':'7',':11':'maj7','dim:10':'m7b5','dim:9':'dim7','aug:10':'7#5','aug:11':'maj7#5'})[triad+':'+sev]||null;
+    const core=new Set([0,3,4,6,7,8,sev].filter(x=>x!=null&&(x===0||low.has(x)||x===sev)));
+    return {triad:triad??q,seventh:name??triad??q,colour:triad==null?[]:ivs.filter(i=>!core.has(i)).map(i=>i%12)};
+  }
   function inferKeyFromCards(cards){
     if(!cards.length)return null;
     const first=cards[0];
@@ -458,9 +467,13 @@
             continue;
           }
           const c=parseChord(card.value);if(!c)continue;
-          if(family.has(NOTE_INDEX[c.root]+':'+c.quality))score+=6;
-          else if(scalePcs.has(NOTE_INDEX[c.root]))score+=1;
+          // 9th, 11th and 13th chords count as the 7th chord they grow from (Fm9 = Fm7, Bb13 = Bb7,
+          // Ebmaj9 = Ebmaj7), and each colour note outside the key counts against it.
+          const rootPc=NOTE_INDEX[c.root],basic=basicChordQuality(c.quality);
+          if(family.has(rootPc+':'+c.quality)||family.has(rootPc+':'+basic.seventh)||family.has(rootPc+':'+basic.triad)&&basic.seventh===basic.triad)score+=6;
+          else if(scalePcs.has(rootPc))score+=1;
           else score-=6;
+          for(const iv of basic.colour)if(!scalePcs.has((rootPc+iv)%12))score-=2;
         }
         const tonic=NOTES[rootIndex];
         if(first.type==='chord'){
@@ -519,7 +532,10 @@
     const tri=names.map((n,j)=>n+triQ[j]);
     const sev=names.map((n,j)=>n+sevQ[j]);
     const tonic=names[0],fifth=names[4];
-    const extra=k.minor?[tonic+'m9',tonic+'madd9',tonic+'m6',tonic+'sus2',fifth+'7',fifth+'9']:[tonic+'maj9',tonic+'add9',tonic+'6',tonic+'sus2',tonic+'sus4',fifth+'9'];
+    // Colour chords that sit in the key: 9ths, 11ths, 13ths, 6/9 and sus (and the harmonic-minor V7b9).
+    const extra=k.minor
+      ?[tonic+'m9',tonic+'m11',tonic+'madd9',tonic+'m6',tonic+'sus2',names[3]+'m9',names[2]+'maj9',names[5]+'maj9',names[6]+'13',fifth+'7',fifth+'9',fifth+'7b9']
+      :[tonic+'maj9',tonic+'add9',tonic+'6',tonic+'6/9',tonic+'sus2',tonic+'sus4',names[1]+'m9',names[1]+'m11',names[3]+'maj9',names[5]+'m9',fifth+'9',fifth+'13',fifth+'7sus4'];
     return [...new Set([...tri,...sev,...extra])];
   }
 

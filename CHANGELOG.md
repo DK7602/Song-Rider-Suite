@@ -53,6 +53,18 @@
 - The sounds are served by the app itself and kept on the device after first use, so they load faster
   and work offline. The old General MIDI sounds remain as an automatic backup.
 
+### Colourful Scale Rider progressions and better key detection
+- **Scale Rider**: every progression keeps its Core, 7th color and Color versions and now also comes in
+  colourful versions in the colours its style uses: **9th color** and **13th color** (R&B, soul, funk, gospel,
+  jazz, house, afrobeats, lo-fi, boom bap, G-funk), **Altered** dominants with b9, #9, #11, b13 and alt (jazz,
+  neo-soul, alternative R&B, gospel), **Add9 & sus** (pop, worship, hymns, folk, country, rock), **9th & 13th**
+  (blues: I9, IV13, V7#9) and **Dark color** with add9, maj7#11, 6 and b9 chords (trap, drill, hip hop, EDM,
+  reggaeton, progressive metal). Punk, grunge, hard rock and metal stay in power chords and triads.
+  Scale Rider now has 1,954 progressions, each playable in all 12 keys.
+- **Key detection**: 9th, 11th and 13th chords count as the 7th chords they grow from, so
+  `Fm9 Bb13 EbMaj9 Cm9` (ii9–V13–Imaj9–vi9) is read as Eb major, not F minor.
+- **Chords that fit** also suggests 9ths, 11ths, 13ths, 6/9 and 7sus4 chords in the key (and V7b9 in minor keys).
+
 ### More chords: 13ths, 11ths, 6/9 and altered chords
 - Chord Rider now reads **13th chords** (C13, Cm13, Cmaj13, C13sus4, C13b9, C13#9, C13#11), **11th chords**
   (C11, Cm11, Cmaj11, Cm11b5), **6/9 chords** (C6/9, Cm6/9; C69 works too), **9sus4**, **mMaj9**,
