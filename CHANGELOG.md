@@ -57,6 +57,8 @@
 - **Tracks stay below the ruler.** Scrolling down no longer slides track titles over the Multi Select corner or
   the timeline ruler, and the timeline only scrolls up and down when there are more tracks than fit (the START
   and loop guide lines used to make it scroll even with two tracks).
+- **No blank band above the tracks** in a song without a vocal track (an empty "No vocal tracks yet" box sat
+  there; the Track Effects panel and every track's ⋮ menu show how to add one).
 - **Holding a track's title opens its menu** instead of starting a reorder, so a long touch while scrolling no
   longer moves tracks by accident. The Drums title has a menu too.
 - **Move Track** (in the track menu): the title box glows gold; drag it up or down and let go. Tap elsewhere to cancel.
