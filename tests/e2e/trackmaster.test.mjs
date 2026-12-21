@@ -95,6 +95,22 @@ for (const dev of which) {
     const after = await h.chordCards();
     return { ok: JSON.stringify(after) !== JSON.stringify(before), note: `${JSON.stringify(before.map(c => c.start))} -> ${JSON.stringify(after.map(c => c.start))}` };
   });
+  await run('one-time cleanup: chords hidden under others are removed, partly covered ones trimmed, lines put back in time order', async (h, page) => {
+    const r = await page.evaluate(() => {
+      const s = window.CRPCore.snapshot(); const C = (v, st, d, id) => ({ type: 'chord', value: v, durationBeats: d, voxDurationBeats: d, voxStartBeat: st, voxId: id });
+      // Line 1 holds Gm7 at beat 40 (completely under Line 3's Ebmaj9) and an Ebmaj9 that runs 2 beats under Cm9.
+      s.rows = [[C('Fm9', 0, 4, 'a'), C('Bb13', 4, 4, 'b'), C('Gm7', 40, 4, 'x'), C('Ebmaj9', 8, 6, 'c'), C('Cm9', 12, 4, 'd'), C('Ab9', 28, 4, 'y')],
+        [C('Ebmaj9', 16, 4, 'e'), C('Cm9', 20, 4, 'f')], [C('Fm9', 32, 4, 'g'), C('Bb13', 36, 4, 'h'), C('Ebmaj9', 40, 4, 'i'), C('Cm9', 44, 4, 'j')]];
+      const sum = () => window.CRPParts.capture().items.find(x => x.type === 'chord').data.rows.map(r => r.map(c => `${c.value}@${c.voxStartBeat}/${c.voxDurationBeats}`).join(' '));
+      const p = window.CRPParts.capture(); const cp = p.items.find(x => x.type === 'chord'); cp.data = s; delete cp.hiddenChordsCleaned; delete cp.hiddenChordsBackup;
+      window.CRPParts.loadProject({ parts: p }); const after = sum(), saved = window.CRPParts.capture(), part = saved.items.find(x => x.type === 'chord');
+      // Loading the cleaned song again changes nothing, even with a chord now tucked under another (done once only).
+      part.data.rows[0].push(C('Dm7', 0, 2, 'z')); window.CRPParts.loadProject({ parts: saved });
+      return { after, again: sum(), flag: !!part.hiddenChordsCleaned, backup: (part.hiddenChordsBackup || []).flat().length, crp: window.CRPCore.snapshot().rows.map(r => r.map(c => c.value).join(' ')) };
+    });
+    const want = ['Fm9@0/4 Bb13@4/4 Ebmaj9@8/4 Cm9@12/4', 'Ebmaj9@16/4 Cm9@20/4 Ab9@28/4', 'Fm9@32/4 Bb13@36/4 Ebmaj9@40/4 Cm9@44/4'];
+    return { ok: JSON.stringify(r.after) === JSON.stringify(want) && r.flag && r.backup === 12 && r.again[0].endsWith('Dm7@0/2') && r.crp[0] === 'Fm9 Bb13 Ebmaj9 Cm9 Dm7', note: JSON.stringify(r) };
+  });
   await run('a chord moved onto another line lands in that CRP line, nothing after it shifts; a chord added in CRP pushes later chords along', async (h, page) => {
     // Three CRP lines of four 4-beat chords, laid out one after another (no Track Master starts yet).
     await page.evaluate(() => {

@@ -184,7 +184,7 @@
   function normalizePart(p,i){
     if(!p||!p.type)return null;
     const base={id:p.id||uid(),name:p.name||`${p.type==='chord'?'Chords':p.type==='lead'?'Lead':'Vocals'} ${i+1}`,enabled:p.enabled!==false,muted:p.muted===true,solo:p.solo===true,voxSetupEstablished:p.voxSetupEstablished===true,volume:Number.isFinite(+p.volume)?Math.max(0,Math.min(1,+p.volume)):.85};
-    if(p.type==='chord')return {...base,type:'chord',data:migrateChordData(clone(p.data||core.snapshot())),trackFx:normalizePartTrackFx(p.trackFx)};
+    if(p.type==='chord')return {...base,type:'chord',data:migrateChordData(clone(p.data||core.snapshot())),trackFx:normalizePartTrackFx(p.trackFx),...(p.hiddenChordsCleaned?{hiddenChordsCleaned:p.hiddenChordsCleaned}:{}),...(Array.isArray(p.hiddenChordsBackup)?{hiddenChordsBackup:clone(p.hiddenChordsBackup)}:{})};
     if(p.type==='lead')return {...base,type:'lead',trackFx:normalizePartTrackFx(p.trackFx),repeat:p.repeat!==false,sustain:p.sustain===true,instrument:['piano','guitar','misc'].includes(p.instrument)?p.instrument:'piano',sound:p.sound||'acoustic_grand_piano',octave:Number(p.octave)||0,gridOctave:Number(p.gridOctave)||3,resolution:[8,16,32,64].includes(+p.resolution)?+p.resolution:16,bars:Math.max(1,Math.min(256,+p.bars||4)),barsMode:p.barsMode==='song'?'song':'fixed',events:normalizeLeadEvents(p.events)};
     const voxEvents=Array.isArray(p.voxEvents)?p.voxEvents.map(e=>normalizeVoxEvent(e,p)).filter(Boolean):[];
     const recordings=Array.isArray(p.recordings)?p.recordings.map(r=>({...r,blob:null})):[];
@@ -3131,6 +3131,7 @@
     if(!savedLoadedChordId&&Array.isArray(project?.rows)&&project.rows.length){
       c.data=migrateChordData({...(c.data||core.snapshot()),rows:clone(project.rows)});
     }
+    for(const p of parts)if(p.type==='chord'&&!p.hiddenChordsCleaned)cleanupHiddenChordsOnce(p);
     adoptLoadedSongDrums(project);
     loadedChordPartId=c.id;core.apply(c.data);
     if(activePartId!==c.id)selectPart(activePartId);else{setEditorMode('chord');renderParts();}
@@ -3895,6 +3896,41 @@
       for(const [a,b] of covers){if(a<=vs+1e-6){vs=Math.max(vs,b);continue;}ve=Math.min(ve,a);break;}
       return vs<ve-1e-6?{...it,fullDur:it.dur,dur:ve-s,sound:{start:vs,dur:ve-vs}}:{...it,fullDur:it.dur,sound:null};
     });
+  }
+  // v3.4.76 — One-time cleanup of chords hidden under other chords (each chord track, once; the part
+  // remembers it with hiddenChordsCleaned). Before v3.4.75 Track Master could leave chords filed in the
+  // wrong Chord Rider line (mostly Line 1) underneath other clips, where they were silent. The cleanup
+  // keeps exactly what plays: a chord hidden completely is removed, a partly covered one is trimmed to
+  // the stretch you hear, every chord keeps its place in time, and the lines are put back in time
+  // order, moving as few chords between lines as possible. The rows from before are kept on the part
+  // (hiddenChordsBackup). Note-mode tracks, where notes may overlap, are left alone.
+  function cleanupHiddenChordsOnce(part){
+    part.hiddenChordsCleaned=Date.now();
+    const data=part.data;if(!data?.rows||data.mode==='note')return false;
+    const items=chordSoundingItems(part),eps=1e-6;
+    const covered=items.some(it=>!it.sound||it.sound.dur<.03||Math.abs(it.sound.start-it.startBeat)>eps||Math.abs(it.sound.dur-it.fullDur)>eps);
+    const outOfOrder=items.some((it,i)=>i&&it.startBeat<items[i-1].startBeat-eps);
+    if(!covered&&!outOfOrder)return false;
+    const backup=clone(data.rows),keep=[];
+    for(const it of items){
+      if(!it.sound||it.sound.dur<.03)continue;
+      const c=it.card,r3=v=>Math.round(v*1000)/1000;
+      c.voxStartBeat=r3(it.sound.start);
+      if(Math.abs(it.sound.dur-it.fullDur)>eps){c.voxDurationBeats=r3(it.sound.dur);c.durationBeats=c.voxDurationBeats;}
+      keep.push({card:c,row:it.rowIndex,start:c.voxStartBeat});
+    }
+    keep.sort((a,b)=>a.start-b.start);
+    // Split the time-ordered chords into the same number of lines, keeping as many as possible in their own line.
+    const R=data.rows.length,n=keep.length,NEG=-1e9,f=Array.from({length:R},()=>new Array(n+1).fill(NEG));
+    for(let r=0;r<R;r++)for(let i=0;i<=n;i++){
+      if(i===0){f[r][0]=0;continue;}
+      const stay=f[r][i-1]+(keep[i-1].row===r?1:0),up=r?f[r-1][i]:NEG;f[r][i]=Math.max(stay,up);
+    }
+    const rows=Array.from({length:R},()=>[]);let r=R-1;
+    for(let i=n;i>0;){if(r>0&&f[r][i]===f[r-1][i]){r--;continue;}rows[r].unshift(keep[i-1].card);i--;}
+    data.rows=rows.length?rows:[[]];
+    part.hiddenChordsBackup=backup;
+    return true;
   }
   function chordItemsFor(data){
     const out=[],rows=data?.rows||[];let cursor=0,flatIndex=0;

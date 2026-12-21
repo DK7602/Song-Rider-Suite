@@ -53,6 +53,14 @@
 - The sounds are served by the app itself and kept on the device after first use, so they load faster
   and work offline. The old General MIDI sounds remain as an automatic backup.
 
+### One-time cleanup of hidden chords (v3.4.76)
+- **The first time a song opens, each chord track is cleaned up once**, keeping exactly what you
+  hear: a chord hidden completely under another is removed, a chord partly covered is trimmed to
+  the part that plays, and the Chord Rider lines are put back in time order (moving as few chords
+  between lines as possible). Nothing that plays changes. Note-mode tracks are left alone.
+- The track's chords from before the cleanup are kept with the song, so they can be brought back
+  if anything looks wrong. The cleaned song is saved the next time you save or edit it.
+
 ### Chord lines stay in step with Track Master
 - **A chord moved in Track Master now moves to the Chord Rider line of its new time.** Before, it
   stayed listed in its old line (often Line 1) even when it sat under other chords later in the
@@ -61,8 +69,7 @@
 - **Moving, trimming or deleting one chord in Track Master no longer shifts the chords after it.**
 - **A chord added or lengthened in Chord Rider pushes the later chords along** in a song arranged
   in Track Master, instead of sliding in underneath the next line's first chord (silent).
-- Songs already affected keep their chords where they are: drag the top clip aside in Track Master
-  to find a hidden chord, then delete it or move it (it then joins the right line).
+- Songs already affected are tidied by the one-time cleanup above (v3.4.76).
 
 ### Track Master: drag to the edge to scroll
 - **Moving or trimming an event at the edge of the screen scrolls the timeline that way**: right or
