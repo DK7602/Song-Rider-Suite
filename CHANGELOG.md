@@ -54,6 +54,10 @@
   and work offline. The old General MIDI sounds remain as an automatic backup.
 
 ### Track Master: Move Track, Drag to DAW and steadier scrolling
+- **One chord at a time on a chord track.** A chord whose end was dragged under the next chord (hidden behind
+  it) kept playing with it, and *Chords Used* showed both. Now a chord stops where the next one starts, in
+  playback, the clip, Chords Used, WAV and MIDI exports. Note-mode tracks can still overlap. Your saved chord
+  lengths are untouched.
 - **New subtitle:** Track Master reads *Arrange · Mix · Record · Master* (it was *Vocal Event Editor*, from when it only
   edited vocals).
 - **Tracks stay below the ruler.** Scrolling down no longer slides track titles over the Multi Select corner or

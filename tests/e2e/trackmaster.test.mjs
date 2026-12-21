@@ -170,6 +170,24 @@ for (const dev of which) {
     // Below the last track the skin's background shows: no grid, playhead or timeline colour there.
     return { ok: r.first === 'part:chord-1' && r.gap <= 2 && r.rows === 3 && r.gridPastTracks <= 2 && r.playheadPastTracks <= 2 && r.scrollerBg === 'rgba(0, 0, 0, 0)', note: JSON.stringify(r) };
   });
+  await run('a chord whose tail runs under the next chord stops where the next one starts', async (h, page) => {
+    // Bb13 dragged longer (8 → 14) so its tail hides under the Cm9 at 12: only Cm9 should sound there.
+    await page.evaluate(() => { const cap = window.CRPParts.capture(), p = cap.items.find(x => x.type === 'chord'); p.data.rows = [[
+      { type: 'chord', value: 'Fm9', durationBeats: 4, voxId: 'k0' }, { type: 'chord', value: 'Ab', durationBeats: 4, voxId: 'k1' },
+      { type: 'chord', value: 'Bb13', durationBeats: 6, voxDurationBeats: 6, voxStartBeat: 8, voxId: 'k2' },
+      { type: 'chord', value: 'Cm9', durationBeats: 4, voxDurationBeats: 4, voxStartBeat: 12, voxId: 'k3' },
+      { type: 'chord', value: 'Ebmaj9', durationBeats: 4, voxDurationBeats: 4, voxStartBeat: 16, voxId: 'k4' }]]; window.CRPParts.loadProject({ parts: cap }); });
+    await page.waitForTimeout(300); await page.evaluate(() => window.CRPParts.openTrackMaster()); await page.waitForSelector('.vox-chord-event'); await page.waitForTimeout(400);
+    await h.seek(13);
+    const used = await page.evaluate(() => [...document.querySelectorAll('#voxChordsUsed .vox-harmony-chip')].map(c => c.textContent));
+    const widths = await page.evaluate(() => { const w = k => document.querySelector(`.vox-chord-event[data-vox-key="chord:chord-1:${k}"]`).getBoundingClientRect().width; return Math.round(w('k2') / w('k3') * 100) / 100; });
+    await h.dawChoose('part:chord-1', 'All'); const midi = await h.dawFile();
+    const at13 = midi.spans.filter(s => s.t <= 13 * 480 && s.end > 13 * 480).map(s => s.note).sort((a, b) => a - b);
+    const saved = await page.evaluate(() => window.CRPParts.capture().items.find(x => x.type === 'chord').data.rows[0][2].voxDurationBeats);
+    // Cm9 = C Eb G Bb D: whatever voicing, every sounding note at beat 13 is one of its pitch classes.
+    const cm9 = [0, 3, 7, 10, 2], onlyCm9 = at13.length > 0 && at13.every(n => cm9.includes(n % 12));
+    return { ok: JSON.stringify(used) === '["Cm9"]' && Math.abs(widths - 1) < .05 && onlyCm9 && saved === 6, note: `chords used ${JSON.stringify(used)}; Bb13 clip / Cm9 clip width ${widths}; sounding at beat 13 ${JSON.stringify(at13)}; saved Bb13 length ${saved}` };
+  });
   await run('long-press a track title: menu with Move Track + Drag to DAW; Move Track drags it to a new place', async (h, page) => {
     const order = () => page.evaluate(() => [...document.querySelectorAll('#voxTracks > .vox-track-row[data-vox-track-key]')].map(r => r.dataset.voxTrackKey).join(','));
     const before = await order();
@@ -310,12 +328,12 @@ function helpers(page, touch) {
         for (let i = 0; i < n; i++) if (Math.abs(v.getInt16(44 + i * 4, true)) > 40) { first = i; break; }
         return { mime, name, rate, seconds: n / rate, silentUntil: first / rate };
       }
-      let i = 22, t = 0, run = 0, tempo = 0; const notes = [];
+      let i = 22, t = 0, run = 0, tempo = 0; const notes = [], spans = [], open = new Map();
       const vlq = () => { let n = 0, c; do { c = buf[i++]; n = (n << 7) | (c & 127); } while (c & 128); return n; };
       while (i < buf.length) { t += vlq(); let st = buf[i]; if (st & 128) i++; else st = run;
         if (st === 0xff) { const type = buf[i++], len = vlq(); if (type === 0x51) tempo = (buf[i] << 16) | (buf[i + 1] << 8) | buf[i + 2]; i += len; if (type === 0x2f) break; continue; }
-        run = st; const a = buf[i++], b2 = buf[i++]; if ((st & 0xf0) === 0x90 && b2 > 0) notes.push({ t, note: a }); }
-      return { mime, name, tempo, notes };
+        run = st; const a = buf[i++], b2 = buf[i++]; if ((st & 0xf0) === 0x90 && b2 > 0) { notes.push({ t, note: a }); open.set(a, t); } else if (open.has(a)) { spans.push({ note: a, t: open.get(a), end: t }); open.delete(a); } }
+      return { mime, name, tempo, notes, spans };
     }),
     async drag(x0, y0, x1, y1, hold = 0) {
       const cdp = await page.context().newCDPSession(page);

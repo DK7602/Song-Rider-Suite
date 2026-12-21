@@ -2384,8 +2384,8 @@
   // clipPlayer(fx) gives the player of a clip with its own FX (null: the part's).
   function scheduleChordNotes(p,player,sound,win,play,onCard,clipPlayer=null){
     const guitar=p.data?.instrument==='guitar';
-    chordFlatItems(p).forEach((item,i)=>{
-      const b=item.startBeat;if(b<win.fromBeat||b>=win.toBeat)return;
+    chordSoundingItems(p).forEach((item,i)=>{
+      const b=item.startBeat;if(item.dur<=0||b<win.fromBeat||b>=win.toBeat)return;
       const at=win.startTime+(b-win.fromBeat)*win.beatSec,base=item.dur*win.beatSec,duration=core.sustain?sustainedPartSeconds(sound,base):Math.max(.18,base*.98);
       const pl=(item.card?.fx&&clipPlayer?.(item.card.fx))||player;
       (core.notesFor(item.card,p.data)||[]).forEach((n,j)=>play(pl,n,at+(guitar?j*.035:0),{duration,gain:.94}));
@@ -2924,7 +2924,7 @@
   function midiNum(note){const m=String(note).match(/^([A-G])(#|b)?(-?\d+)$/);if(!m)return 60;const pc={C:0,D:2,E:4,F:5,G:7,A:9,B:11}[m[1]]+(m[2]==='#'?1:m[2]==='b'?-1:0);return Math.max(0,Math.min(127,(+m[3]+1)*12+pc));}
   function vlq(n){n=Math.max(0,Math.floor(n));let a=[n&127];while(n>>=7)a.unshift((n&127)|128);return a;}
   function midiFile(events,bpm=120){const ppq=480,tempo=Math.round(60000000/bpm),ev=[];events.sort((a,b)=>a.t-b.t||a.on-b.on);let last=0;for(const e of events){ev.push(...vlq(e.t-last),e.on?0x90:0x80,e.note&127,e.on?(e.vel||96):0);last=e.t;}ev.push(0,0xff,0x2f,0);const tr=new Uint8Array(ev),head=new Uint8Array([77,84,104,100,0,0,0,6,0,0,0,1,ppq>>8,ppq&255]),th=new Uint8Array([77,84,114,107,(tr.length>>>24)&255,(tr.length>>>16)&255,(tr.length>>>8)&255,tr.length&255]);return concatBytes([head,th,tr]);}
-  function partMidi(p){const ppq=480,E=[];if(p.type==='lead'){for(const x of p.events){if(x.voxBlank===true)continue;const start=leadEventStartBeat(p,x),t=Math.round(start*ppq),n=Math.max(0,Math.min(127,x.midi+(p.octave||0)*12+((core.isBassSound?.(p.sound)||p.sound==='electric_bass_finger')?-12:0))),drawnBeats=leadEventDurationBeats(p,x),durBeats=(p.sustain&&drawnBeats<=4/p.resolution)?Math.max(1,drawnBeats):drawnBeats,durTicks=Math.max(30,Math.round(durBeats*ppq*.98));E.push({t,on:1,note:n},{t:t+durTicks,on:0,note:n});}}else if(p.type==='chord'){for(const item of chordFlatItems(p)){const card=item.card,notes=core.notesFor(card,p.data)||[],dur=item.dur,beat=item.startBeat;for(const n of notes){const mn=midiNum(n);E.push({t:Math.round(beat*ppq),on:1,note:mn},{t:Math.round((beat+dur*.98)*ppq),on:0,note:mn});}}}return midiFile(E,songBpm());}
+  function partMidi(p){const ppq=480,E=[];if(p.type==='lead'){for(const x of p.events){if(x.voxBlank===true)continue;const start=leadEventStartBeat(p,x),t=Math.round(start*ppq),n=Math.max(0,Math.min(127,x.midi+(p.octave||0)*12+((core.isBassSound?.(p.sound)||p.sound==='electric_bass_finger')?-12:0))),drawnBeats=leadEventDurationBeats(p,x),durBeats=(p.sustain&&drawnBeats<=4/p.resolution)?Math.max(1,drawnBeats):drawnBeats,durTicks=Math.max(30,Math.round(durBeats*ppq*.98));E.push({t,on:1,note:n},{t:t+durTicks,on:0,note:n});}}else if(p.type==='chord'){for(const item of chordSoundingItems(p)){if(item.dur<=0)continue;const card=item.card,notes=core.notesFor(card,p.data)||[],dur=item.dur,beat=item.startBeat;for(const n of notes){const mn=midiNum(n);E.push({t:Math.round(beat*ppq),on:1,note:mn},{t:Math.round((beat+dur*.98)*ppq),on:0,note:mn});}}}return midiFile(E,songBpm());}
   function drumMidi(b){const map={kick1:36,kick2:36,kick3:35,snare1:38,snare2:38,snare3:40,snare4:38,snare5:40,chh:42,ohh:46,tomHi:50,tomMid:47,tomLow:45,clap:39,rim:37,shaker:82,tamb:54,cowbell:56,conga:64},E=[];if(!b)return midiFile(E,songBpm());for(const [id,bars] of Object.entries(b.tracks||{}))for(let bar=0;bar<(b.bars||1);bar++)for(const st of bars[bar]||[]){const t=Math.round((bar*4+st/16)*480),n=map[id]||37;E.push({t,on:1,note:n},{t:t+60,on:0,note:n});}return midiFile(E,songBpm());}
   function closeStudioExport(){document.getElementById('studioExportModal')?.remove();}
   function openStudioExport(){
@@ -3601,7 +3601,7 @@
   // MIDI notes (ticks at 480 per beat from song beat 0) for the chosen events.
   function voxDawMidiNotes(info,items){
     const ppq=480,E=[],note=(beat,durBeats,n,vel)=>{const t=Math.max(0,Math.round(beat*ppq));E.push({t,on:1,note:n,vel},{t:t+Math.max(30,Math.round(durBeats*ppq)),on:0,note:n});};
-    if(info.kind==='chord'){for(const {sel} of items){const card=sel.card;if(!card||card.voxBlank===true)continue;for(const n of core.notesFor(card,info.part.data)||[])note(sel.startBeat,sel.dur*.98,midiNum(n),96);}}
+    if(info.kind==='chord'){const sounding=new Map(chordSoundingItems(info.part).map(it=>[it.card,it]));for(const {sel} of items){const card=sel.card,it=sounding.get(card);if(!card||card.voxBlank===true||!it||it.dur<=0)continue;for(const n of core.notesFor(card,info.part.data)||[])note(it.startBeat,it.dur*.98,midiNum(n),96);}}
     else if(info.kind==='lead'){const p=info.part,bass=core.isBassSound?.(p.sound)||p.sound==='electric_bass_finger';for(const {sel} of items){const x=sel.event;if(!x||x.voxBlank===true)continue;const n=Math.max(0,Math.min(127,x.midi+(p.octave||0)*12+(bass?-12:0))),drawn=leadEventDurationBeats(p,x),dur=(p.sustain&&drawn<=4/p.resolution)?Math.max(1,drawn):drawn;note(leadEventStartBeat(p,x),dur*.98,n,96);}}
     else if(info.kind==='drum'){
       const master=window.CRPBeatMaker?.getBeat?.()||blankDrumPattern();
@@ -3872,6 +3872,20 @@
     return Number.isFinite(drawn)&&drawn>0?(core.cardDurationBeats?.(card,data?.beats||core.beats)||drawn):(core.beats||4);
   }
   function chordFlatItems(part){return chordItemsFor(part?.data);}
+  // v3.4.71 — One chord at a time: on a Chord-mode track a chord sounds, shows and exports until the next
+  // chord starts, so a chord whose tail was dragged under the next one (hidden behind it) no longer plays
+  // along with it. Read-time only: the saved cards keep their lengths. Note-mode tracks may overlap.
+  function chordSoundingItems(part){
+    const items=chordFlatItems(part);if(part?.data?.mode==='note')return items.map(it=>({...it,fullDur:it.dur,covered:false}));
+    const order=items.map((_,i)=>i).sort((a,b)=>items[a].startBeat-items[b].startBeat||a-b),out=items.map(it=>({...it,fullDur:it.dur,covered:false}));
+    for(let k=0;k<order.length;k++){
+      const it=out[order[k]];let next=null,covered=false;
+      for(let m=k+1;m<order.length;m++){const o=out[order[m]];if(o.startBeat<=it.startBeat+1e-6){covered=true;continue;}next=o;break;}
+      if(covered){it.covered=true;it.dur=0;continue;} // same start as a later card, which is drawn on top
+      if(next&&it.startBeat+it.dur>next.startBeat+1e-6)it.dur=Math.max(0,next.startBeat-it.startBeat);
+    }
+    return out;
+  }
   function chordItemsFor(data){
     const out=[],rows=data?.rows||[];let cursor=0,flatIndex=0;
     for(let ri=0;ri<rows.length;ri++){const row=rows[ri]||[];for(let ci=0;ci<row.length;ci++){const card=row[ci],dur=chordCardBeats(data,card),startBeat=hasTrackMasterStart(card)?Number(card.voxStartBeat):cursor;out.push({card,rowIndex:ri,cardIndex:ci,flatIndex,startBeat,dur});cursor=Math.max(cursor,startBeat+dur);flatIndex++;}}
@@ -4022,7 +4036,7 @@
   }
   function renderVoxHarmonyGuide(){
     const cb=$('voxChordsUsed'),nb=$('voxNotesFit');if(!cb||!nb)return;const focusId=String(voxInstrumentTrackFocus?.key||'').startsWith('part:')?String(voxInstrumentTrackFocus.key).slice(5):'',part=parts.find(p=>p.type==='chord'&&String(p.id)===focusId)||loadedChord()||parts.find(p=>p.type==='chord');if(!part){cb.textContent='—';nb.textContent='—';return;}
-    const barStart=Math.floor(Math.max(0,voxPlayheadBeat)/4)*4,barEnd=barStart+4,items=chordFlatItems(part).filter(x=>x.startBeat<barEnd&&x.startBeat+x.dur>barStart),cards=items.map(x=>x.card),chords=[];for(const c of cards.filter(c=>c?.type==='chord')){const lab=harmonyDisplayCard(c,part.data);if(lab&&!chords.includes(lab))chords.push(lab);}const tone=[],roots=[];for(const c of cards.filter(c=>c?.type==='chord')){const root=harmonyPitchClass(harmonyDisplayCard(c,part.data));if(root!=null&&!roots.includes(root))roots.push(root);for(const n of core.notesFor(c,part.data)||[]){const pc=harmonyPitchClass(n);if(pc!=null&&!tone.includes(pc))tone.push(pc);}}
+    const barStart=Math.floor(Math.max(0,voxPlayheadBeat)/4)*4,barEnd=barStart+4,items=chordSoundingItems(part).filter(x=>x.dur>0&&x.startBeat<barEnd&&x.startBeat+x.dur>barStart),cards=items.map(x=>x.card),chords=[];for(const c of cards.filter(c=>c?.type==='chord')){const lab=harmonyDisplayCard(c,part.data);if(lab&&!chords.includes(lab))chords.push(lab);}const tone=[],roots=[];for(const c of cards.filter(c=>c?.type==='chord')){const root=harmonyPitchClass(harmonyDisplayCard(c,part.data));if(root!=null&&!roots.includes(root))roots.push(root);for(const n of core.notesFor(c,part.data)||[]){const pc=harmonyPitchClass(n);if(pc!=null&&!tone.includes(pc))tone.push(pc);}}
     const allCards=(part.data?.rows||[]).flat().filter(Boolean),key=harmonyKey(part.data,allCards);let pcs=[];if(key){const ints=key.minor?[0,2,3,5,7,8,10]:[0,2,4,5,7,9,11];pcs=ints.map(i=>(key.rootIndex+i)%12);for(const pc of tone)if(!pcs.includes(pc))pcs.push(pc);}else pcs=[...tone];
     cb.innerHTML='';nb.innerHTML='';if(!chords.length)cb.textContent='—';else for(const x of chords){const chip=document.createElement('span');chip.className='vox-harmony-chip chord';chip.textContent=x;cb.appendChild(chip);}if(!pcs.length)nb.textContent='—';else for(const pc of pcs){const chip=document.createElement('span');chip.className='vox-harmony-chip note'+(tone.includes(pc)?' chord-tone':'')+(roots.includes(pc)?' root-tone':'');chip.textContent=keyNoteName(pc,key);nb.appendChild(chip);}
   }
@@ -4177,7 +4191,9 @@
     renderVoxInstrumentGroupToggle(tracks,width);
     if(!voxShowInstrumentals)return;
     for(const part of parts.filter(p=>p.type==='chord')){
-      const items=chordFlatItems(part);const row=document.createElement('div');row.className='vox-track-row vox-instrument-track';row.style.width=`${width}px`;row.dataset.voxKind='chord';row.dataset.voxPartId=part.id;row.dataset.voxTrackKey=voxTrackTokenForPart(part);row.classList.toggle('is-instrument-focus',voxInstrumentTrackFocus?.key===voxTrackTokenForPart(part));
+      // Clips show the length they sound (cut where the next chord starts); a card hidden under another
+      // that starts on the same beat keeps its own width under it.
+      const items=chordSoundingItems(part).map(it=>it.covered?{...it,dur:it.fullDur}:it);const row=document.createElement('div');row.className='vox-track-row vox-instrument-track';row.style.width=`${width}px`;row.dataset.voxKind='chord';row.dataset.voxPartId=part.id;row.dataset.voxTrackKey=voxTrackTokenForPart(part);row.classList.toggle('is-instrument-focus',voxInstrumentTrackFocus?.key===voxTrackTokenForPart(part));
       const mode=part.data?.mode==='note'?'Note':'Chord';const label=makeVoxTrackLabel({name:part.name,meta:`${mode} • ${items.length} events${fxBadge(partTrackFxSettings(part))}`,checked:part.enabled,onChecked:on=>{voxCheckpoint();part.enabled=on;persistVoxEdits();renderParts();renderVoxBox();},kind:'chord',part});label.onclick=e=>{if(e.target.closest('input,label,button'))return;focusVoxInstrumentTrack('chord',part.name,`part:${part.id}`,{announce:true});};label.querySelector('strong')?.addEventListener('click',e=>{e.preventDefault();e.stopPropagation();focusVoxInstrumentTrack('chord',part.name,`part:${part.id}`,{announce:true});});
       const lane=document.createElement('div');lane.className='vox-track-lane vox-instrument-lane';lane.dataset.voxKind='chord';lane.dataset.voxPartId=part.id;lane.onpointerdown=e=>{if(voxRangeMode&&e.target===lane)beginVoxRangePointer(e,part,lane);};lane.onclick=e=>{if(e.target!==lane)return;if(voxRangeMode){e.preventDefault();e.stopPropagation();return;}if(recentVoxLaneAdd(part,e)){e.preventDefault();e.stopPropagation();return;}focusVoxInstrumentTrack('chord',part.name,`part:${part.id}`,{announce:true});placeVoxCursorFromEvent(e,lane);/* Blank track space selects this track and puts the playhead (where Paste goes) there. */};wireVoxLaneDoubleAdd(lane,part,clickBeat);
       for(const item of items){if(!item.card.voxId)item.card.voxId=uid();const key=`chord:${part.id}:${item.card.voxId}`,ev=document.createElement('div');ev.className='vox-instrument-event vox-chord-event'+(voxInstrumentIsSelected(key)?' is-selected':'')+(item.card.fx?' has-fx':'');ev.dataset.voxKey=key;ev.dataset.voxPartId=part.id;ev.style.left=`${item.startBeat*ppb}px`;ev.style.width=`${Math.max(26,item.dur*ppb)}px`;ev.classList.toggle('is-blank',item.card?.voxBlank===true);ev.textContent=item.card?.voxBlank===true?`Type ${mode.toLowerCase()}`:String(item.card?.value||mode);ev.title=`${part.name} • ${item.card?.value||'event'} • beat ${item.startBeat.toFixed(2)}`;const sel={kind:'chord',key,part,card:item.card,startBeat:item.startBeat,dur:item.dur,flatIndex:item.flatIndex};ev.__voxSelection=sel;ev.onclick=e=>{if(voxRangeMode){e.preventDefault();e.stopPropagation();return;}instrumentClickSelection(sel,ev,e);};ev.ondblclick=e=>{if(voxRangeMode)return;e.preventDefault();e.stopPropagation();beginVoxInlineEventEdit(sel,ev);};ev.onpointerdown=e=>{if(voxRangeMode){beginVoxRangePointer(e,part,lane);return;}if(e.target.classList.contains('vox-inst-handle')||e.target.classList.contains('vox-inline-event-input'))return;beginVoxInstrumentPointerEdit(e,sel,ev,'move');};appendInstrumentHandles(ev,sel);lane.appendChild(ev);}updateVoxRangeOverlay(part,lane);row.append(label,lane);tracks.appendChild(row);wireVoxTrackLongPress(label,row);
