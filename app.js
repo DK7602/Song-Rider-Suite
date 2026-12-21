@@ -2384,7 +2384,7 @@
   }
   function drumGridForBar(db,bar){
     if(!db?.enabled)return null;
-    const labels={kick1:'Kick 1',kick2:'Kick 2',kick3:'Kick 3',snare1:'Snare 1',snare2:'Snare 2',snare3:'Snare 3',snare4:'Snare 4',snare5:'Snare 5',chh:'Closed HH',ohh:'Open HH',tomHi:'High Tom',tomMid:'Mid Tom',tomLow:'Low Tom',clap:'Clap',rim:'Rim',shaker:'Shaker',tamb:'Tambourine',cowbell:'Cowbell',conga:'Conga'};
+    const labels={kick1:'Kick 1',kick2:'Kick 2',kick3:'Kick 3',snare1:'Snare 1',snare2:'Snare 2',snare3:'Snare 3',snare4:'Snare 4',snare5:'Snare 5',chh:'Closed HH',ohh:'Open HH',tomHi:'High Tom',tomMid:'Mid Tom',tomLow:'Low Tom',clap:'Clap',rim:'Rim',shaker:'Shaker',tamb:'Tambourine',cowbell:'Cowbell',conga:'Conga',ride:'Ride',rideBell:'Ride Bell',crash:'Crash'};
     const bi=(bar%Math.max(1,db.bars||1));
     const used=Object.entries(db.tracks||{}).filter(([id,bars])=>(bars[bi]||[]).length);
     if(!used.length)return null;

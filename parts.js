@@ -1752,6 +1752,10 @@
   function drumFeelRate(p){return p?.feel==='half'?.5:p?.feel==='double'?2:1;}
   function drumPatternBeats(p){return Math.max(1,Number(p?.bars)||1)*4/drumFeelRate(p);}
   function drumPatternStepsIn(songStep,rate){if(rate===1)return [[songStep,0]];const a=songStep*rate,b=(songStep+1)*rate,out=[];for(let q=Math.ceil(a-1e-9);q<b-1e-9;q++)out.push([q,q/rate-songStep]);return out;}
+  // Swing (Beat Maker's pattern.swing): how many canonical 64th steps late the hit at `step` (0–63 in its bar)
+  // sounds. Light/shuffle push the off-beat 8th to 60% / a triplet; 16th swing pushes the off-beat 16ths.
+  const DRUM_SWING={light:.6,shuffle:2/3,swing16:.58};
+  function drumSwingSteps(p,step){const s=DRUM_SWING[p?.swing];if(!s)return 0;const span=p.swing==='swing16'?8:16,x=(((step%span)+span)%span)/span,w=x<=.5?x*2*s:s+(x-.5)*2*(1-s);return (w-x)*span;}
   function drumPatternHitCount(pattern){
     if(!pattern?.tracks)return 0;let n=0;for(const bars of Object.values(pattern.tracks||{}))for(const arr of Array.isArray(bars)?bars:[])n+=Array.isArray(arr)?arr.length:0;return n;
   }
@@ -2925,7 +2929,7 @@
   function vlq(n){n=Math.max(0,Math.floor(n));let a=[n&127];while(n>>=7)a.unshift((n&127)|128);return a;}
   function midiFile(events,bpm=120){const ppq=480,tempo=Math.round(60000000/bpm),ev=[];events.sort((a,b)=>a.t-b.t||a.on-b.on);let last=0;for(const e of events){ev.push(...vlq(e.t-last),e.on?0x90:0x80,e.note&127,e.on?(e.vel||96):0);last=e.t;}ev.push(0,0xff,0x2f,0);const tr=new Uint8Array(ev),head=new Uint8Array([77,84,104,100,0,0,0,6,0,0,0,1,ppq>>8,ppq&255]),th=new Uint8Array([77,84,114,107,(tr.length>>>24)&255,(tr.length>>>16)&255,(tr.length>>>8)&255,tr.length&255]);return concatBytes([head,th,tr]);}
   function partMidi(p){const ppq=480,E=[];if(p.type==='lead'){for(const x of p.events){if(x.voxBlank===true)continue;const start=leadEventStartBeat(p,x),t=Math.round(start*ppq),n=Math.max(0,Math.min(127,x.midi+(p.octave||0)*12+((core.isBassSound?.(p.sound)||p.sound==='electric_bass_finger')?-12:0))),drawnBeats=leadEventDurationBeats(p,x),durBeats=(p.sustain&&drawnBeats<=4/p.resolution)?Math.max(1,drawnBeats):drawnBeats,durTicks=Math.max(30,Math.round(durBeats*ppq*.98));E.push({t,on:1,note:n},{t:t+durTicks,on:0,note:n});}}else if(p.type==='chord'){for(const item of chordSoundingItems(p)){if(!item.sound)continue;const card=item.card,notes=core.notesFor(card,p.data)||[],dur=item.sound.dur,beat=item.sound.start;for(const n of notes){const mn=midiNum(n);E.push({t:Math.round(beat*ppq),on:1,note:mn},{t:Math.round((beat+dur*.98)*ppq),on:0,note:mn});}}}return midiFile(E,songBpm());}
-  function drumMidi(b){const map={kick1:36,kick2:36,kick3:35,snare1:38,snare2:38,snare3:40,snare4:38,snare5:40,chh:42,ohh:46,tomHi:50,tomMid:47,tomLow:45,clap:39,rim:37,shaker:82,tamb:54,cowbell:56,conga:64},E=[];if(!b)return midiFile(E,songBpm());for(const [id,bars] of Object.entries(b.tracks||{}))for(let bar=0;bar<(b.bars||1);bar++)for(const st of bars[bar]||[]){const t=Math.round((bar*4+st/16)*480),n=map[id]||37;E.push({t,on:1,note:n},{t:t+60,on:0,note:n});}return midiFile(E,songBpm());}
+  function drumMidi(b){const map={kick1:36,kick2:36,kick3:35,snare1:38,snare2:38,snare3:40,snare4:38,snare5:40,chh:42,ohh:46,tomHi:50,tomMid:47,tomLow:45,clap:39,rim:37,shaker:82,tamb:54,cowbell:56,conga:64,ride:51,rideBell:53,crash:49},E=[];if(!b)return midiFile(E,songBpm());for(const [id,bars] of Object.entries(b.tracks||{}))for(let bar=0;bar<(b.bars||1);bar++)for(const st of bars[bar]||[]){const t=Math.round((bar*4+(st+drumSwingSteps(b,st))/16)*480),n=map[id]||37;E.push({t,on:1,note:n},{t:t+60,on:0,note:n});}return midiFile(E,songBpm());}
   function closeStudioExport(){document.getElementById('studioExportModal')?.remove();}
   function openStudioExport(){
     closeStudioExport();syncLoadedChord();const modal=document.createElement('div');modal.id='studioExportModal';modal.className='studio-export-modal';const rows=parts.map(p=>`<label class="studio-export-row"><input type="checkbox" data-export-part="${p.id}" checked><span><strong>${escapeHtml(p.name)}</strong><br><span class="subtle tiny">${p.type==='chord'?'Chord / Note':p.type==='lead'?'Lead / Bass':'Vocals'}</span></span></label>`).join('');
@@ -2945,7 +2949,8 @@
     kick1:'assets/drums/kick-1.wav',kick2:'assets/drums/kick-2.wav',kick3:'assets/drums/kick-3.wav',
     snare1:'assets/drums/snare-1.wav',snare2:'assets/drums/snare-2.wav',snare3:'assets/drums/snare-3.wav',snare4:'assets/drums/snare-4.wav',snare5:'assets/drums/snare-5.wav',
     chh:'assets/drums/closed-hat.wav',ohh:'assets/drums/open-hat.wav',tomHi:'assets/drums/tom-high.wav',tomMid:'assets/drums/tom-mid.wav',tomLow:'assets/drums/tom-low.wav',
-    clap:'assets/drums/clap.wav',rim:'assets/drums/rim.wav',shaker:'assets/drums/shaker.wav',tamb:'assets/drums/tambourine.wav',cowbell:'assets/drums/cowbell.wav',conga:'assets/drums/conga.wav'
+    clap:'assets/drums/clap.wav',rim:'assets/drums/rim.wav',shaker:'assets/drums/shaker.wav',tamb:'assets/drums/tambourine.wav',cowbell:'assets/drums/cowbell.wav',conga:'assets/drums/conga.wav',
+    ride:'assets/drums/ride.wav',rideBell:'assets/drums/ride-bell.wav',crash:'assets/drums/crash.wav'
   };
   const AUDIO_EXPORT_DRUM_SCALE=.18; // Beat Maker's DRUM_OUTPUT_SCALE
   const AUDIO_EXPORT_SAMPLE_RATE=48000;
@@ -3065,11 +3070,11 @@
     };
     for(let abs=Math.ceil(win.fromBeat*16-1e-6);abs<win.toBeat*16-1e-6;abs++){
       const songBeat=abs/16,at=win.startTime+(songBeat-win.fromBeat)*win.beatSec;
-      if(!drumEvents.length){const bars=Math.max(1,Number(beat.bars)||1);for(const [q,frac] of drumPatternStepsIn(abs,drumFeelRate(beat)))hit(beat,Math.floor(q/64)%bars,q%64,at+frac*win.beatSec/16);continue;}
+      if(!drumEvents.length){const bars=Math.max(1,Number(beat.bars)||1);for(const [q,frac] of drumPatternStepsIn(abs,drumFeelRate(beat)))hit(beat,Math.floor(q/64)%bars,q%64,at+(frac+drumSwingSteps(beat,q%64)/drumFeelRate(beat))*win.beatSec/16);continue;}
       for(const ev of drumEvents){
         const evStart=Math.max(0,Number(ev.startBeat)||0),evDur=Math.max(0,Number(ev.durationBeats)||0);if(songBeat<evStart-1e-6||songBeat>=evStart+evDur-1e-6)continue;
         const pat=ev.pattern||beat,patternSteps=Math.max(64,Math.max(1,Number(pat.bars)||1)*64),rawStep=Math.round((songBeat-evStart+(Number(ev.patternOffsetBeats)||0))*16);
-        for(const [q,frac] of drumPatternStepsIn(rawStep,drumFeelRate(pat))){const local=((q%patternSteps)+patternSteps)%patternSteps;hit(pat,Math.floor(local/64),local%64,at+frac*win.beatSec/16,ev);}
+        for(const [q,frac] of drumPatternStepsIn(rawStep,drumFeelRate(pat))){const local=((q%patternSteps)+patternSteps)%patternSteps;hit(pat,Math.floor(local/64),local%64,at+(frac+drumSwingSteps(pat,local%64)/drumFeelRate(pat))*win.beatSec/16,ev);}
       }
     }
   }
@@ -3557,7 +3562,7 @@
   // v3.4.67 — Drag to DAW: the chosen events of one track as a file a DAW takes —
   // Standard MIDI for Chord/Note, Lead/Bass and Drums, a WAV for vocals. Each
   // file starts at bar 1 of the song, so dropped at bar 1 it lines up.
-  const DAW_DRUM_NOTES={kick1:36,kick2:36,kick3:35,snare1:38,snare2:38,snare3:40,snare4:38,snare5:40,chh:42,ohh:46,tomHi:50,tomMid:47,tomLow:45,clap:39,rim:37,shaker:82,tamb:54,cowbell:56,conga:64};
+  const DAW_DRUM_NOTES={kick1:36,kick2:36,kick3:35,snare1:38,snare2:38,snare3:40,snare4:38,snare5:40,chh:42,ohh:46,tomHi:50,tomMid:47,tomLow:45,clap:39,rim:37,shaker:82,tamb:54,cowbell:56,conga:64,ride:51,rideBell:53,crash:49};
   function voxDawFormat(kind){return kind==='vocal'?'WAV audio':'MIDI';}
   function closeVoxDawChooser(){document.getElementById('voxDawChooser')?.remove();}
   function openVoxDawChooser(info){
@@ -3607,7 +3612,7 @@
       const master=window.CRPBeatMaker?.getBeat?.()||blankDrumPattern();
       for(const {sel} of items){const ev=sel.event;if(!ev)continue;const pat=ev.pattern||master,evStart=Math.max(0,Number(ev.startBeat)||0),evDur=Math.max(0,Number(ev.durationBeats)||0),patternSteps=Math.max(64,Math.max(1,Number(pat.bars)||1)*64),rate=drumFeelRate(pat),vel=Math.round(70+50*Math.max(0,Math.min(1,Number(pat.gain)||.8)));
         for(let abs=Math.ceil(evStart*16-1e-6);abs<(evStart+evDur)*16-1e-6;abs++){const songBeat=abs/16,raw=Math.round((songBeat-evStart+(Number(ev.patternOffsetBeats)||0))*16);
-          for(const [q,frac] of drumPatternStepsIn(raw,rate)){const local=((q%patternSteps)+patternSteps)%patternSteps,bar=Math.floor(local/64),step=local%64;for(const [id,bars] of Object.entries(pat.tracks||{}))if(bars?.[bar]?.includes?.(step))note(songBeat+frac/16,.125,DAW_DRUM_NOTES[id]||37,vel);}}}
+          for(const [q,frac] of drumPatternStepsIn(raw,rate)){const local=((q%patternSteps)+patternSteps)%patternSteps,bar=Math.floor(local/64),step=local%64;for(const [id,bars] of Object.entries(pat.tracks||{}))if(bars?.[bar]?.includes?.(step))note(songBeat+(frac+drumSwingSteps(pat,step)/rate)/16,.125,DAW_DRUM_NOTES[id]||37,vel);}}}
     }
     return E;
   }

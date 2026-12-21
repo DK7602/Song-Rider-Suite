@@ -7,6 +7,7 @@
   const DRUM_OUTPUT_SCALE = .18;
   const SCRIPT_URL = document.currentScript?.src || new URL('beat-maker.js', window.location.href).href;
   const $ = id => document.getElementById(id);
+  const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c]);
 
   const DRUMS = [
     ['kick1','Kick 1','assets/drums/kick-1.wav'],
@@ -19,6 +20,9 @@
     ['snare5','Snare 5','assets/drums/snare-5.wav'],
     ['chh','Closed Hat','assets/drums/closed-hat.wav'],
     ['ohh','Open Hat','assets/drums/open-hat.wav'],
+    ['ride','Ride','assets/drums/ride.wav'],
+    ['rideBell','Ride Bell','assets/drums/ride-bell.wav'],
+    ['crash','Crash','assets/drums/crash.wav'],
     ['tomHi','High Tom','assets/drums/tom-high.wav'],
     ['tomMid','Mid Tom','assets/drums/tom-mid.wav'],
     ['tomLow','Low Tom','assets/drums/tom-low.wav'],
@@ -41,6 +45,16 @@
     const a=songStep*rate,b=(songStep+1)*rate,out=[];
     for(let p=Math.ceil(a-1e-9);p<b-1e-9;p++) out.push([p,p/rate-songStep]);
     return out;
+  }
+  // Swing: the off-beat 8th is pushed late (light 60%, shuffle a full triplet, so 16ths 1-e-& become
+  // triplets) or, with 16th swing, every off-beat 16th. Returns how many canonical steps late the hit
+  // at `step` (0–63 in its bar) sounds; the grid and the saved steps stay straight.
+  const SWINGS=['straight','light','shuffle','swing16'];
+  const SWING_AMT={light:.6,shuffle:2/3,swing16:.58};
+  function swingSteps(p,step){
+    const s=SWING_AMT[p?.swing];if(!s)return 0;
+    const span=p.swing==='swing16'?8:16,x=(((step%span)+span)%span)/span,w=x<=.5?x*2*s:s+(x-.5)*2*(1-s);
+    return (w-x)*span;
   }
 
   let audioCtx = null;
@@ -75,7 +89,7 @@
   function freshBeat(){
     const tracks = {};
     DRUMS.forEach(([id]) => tracks[id] = Array.from({length:16}, () => []));
-    return {version:VERSION, enabled:true, muted:false, solo:false, bars:1, resolution:16, feel:'normal', gain:.50, tracks};
+    return {version:VERSION, enabled:true, muted:false, solo:false, bars:1, resolution:16, feel:'normal', swing:'straight', gain:.50, tracks};
   }
   function normalizeBeat(src){
     const b = freshBeat();
@@ -86,6 +100,7 @@
     b.bars = clamp(+src.bars || 1, 1, 16);
     b.resolution = [8,16,32,64].includes(+src.resolution) ? +src.resolution : 16;
     b.feel = FEELS.includes(src.feel) ? src.feel : 'normal';
+    b.swing = SWINGS.includes(src.swing) ? src.swing : 'straight';
     const sourceGain = Number.isFinite(+src.gain) ? +src.gain : .50;
     const sourceVersion = +src.version || 1;
     // v3: the UI still reads 0–100%, but the drum WAVs now run through a
@@ -192,6 +207,7 @@
           <label class="crp-beat-tool">Bars <select id="crpBarsSelect">${Array.from({length:16},(_,i)=>`<option>${i+1}</option>`).join('')}</select></label>
           <label class="crp-beat-tool">Grid <select id="crpResolution"><option value="8">1/8</option><option value="16">1/16</option><option value="32">1/32</option><option value="64">1/64</option></select></label>
           <label class="crp-beat-tool" title="Half time plays the pattern at half speed (one pattern bar lasts two song bars); double time plays it twice as fast">Feel <select id="crpFeel"><option value="half">Half time</option><option value="normal">Normal</option><option value="double">Double time</option></select></label>
+          <label class="crp-beat-tool" title="Swing plays the off-beats late: light swing, a triplet shuffle (jazz, blues), or 16th swing (hip hop, funk, house). The grid stays straight.">Swing <select id="crpSwing"><option value="straight">Straight</option><option value="light">Light swing</option><option value="shuffle">Shuffle (triplet)</option><option value="swing16">16th swing</option></select></label>
           <label class="crp-beat-tool crp-volume-tool">Volume <input id="crpBeatVolume" type="range" min="0" max="100" step="1" value="42"><span id="crpBeatVolumeValue">42%</span></label>
           <button id="crpBeatClose" type="button" aria-label="Close Beat Maker">✕</button>
         </div>
@@ -201,14 +217,8 @@
         </div>
         <div class="crp-randomizer">
           <strong>🎲 Beat Generator</strong>
-          <label>Style <select id="crpBeatStyle">
-            <option value="rock">Rock</option>
-            <option value="pop">Pop</option>
-            <option value="rap" selected>Rap</option>
-            <option value="trap">Trap</option>
-            <option value="boombap">Boom Bap</option>
-            <option value="gfunk">G-Funk</option>
-          </select></label>
+          <label>Genre <select id="crpBeatGenre">${Object.keys(BEAT_STYLES).sort().map(g=>`<option value="${esc(g)}">${esc(g)}</option>`).join('')}</select></label>
+          <label>Style <select id="crpBeatStyle"></select></label>
           <label>Complexity <select id="crpBeatComplexity">
             <option value="simple">Simple</option>
             <option value="medium" selected>Medium</option>
@@ -246,6 +256,10 @@
     $('crpBarsSelect').addEventListener('change', e=>{ beat.bars=clamp(+e.target.value,1,16); currentBar=clamp(currentBar,0,beat.bars-1); renderEditor(); persistBeatIntoProject(); });
     $('crpResolution').addEventListener('change', e=>{ beat.resolution=+e.target.value; renderGrid(); persistBeatIntoProject(); });
     $('crpFeel').addEventListener('change', e=>{ beat.feel=FEELS.includes(e.target.value)?e.target.value:'normal'; persistBeatIntoProject(); if(previewing){stopPreview();startPreview();} status(beat.feel==='half'?'Half time: each pattern bar lasts two song bars.':beat.feel==='double'?'Double time: the pattern plays twice as fast.':'Normal time.'); });
+    $('crpSwing').addEventListener('change', e=>{ beat.swing=SWINGS.includes(e.target.value)?e.target.value:'straight'; persistBeatIntoProject(); if(previewing){stopPreview();startPreview();} status(({straight:'Straight time.',light:'Light swing: the off-beat 8ths lean late.',shuffle:'Shuffle: 8ths and 16ths play as triplets.',swing16:'16th swing: the off-beat 16ths lean late.'})[beat.swing]); });
+    $('crpBeatGenre').addEventListener('change', e=>{ fillStyleOptions(e.target.value); rememberStyle(); });
+    $('crpBeatStyle').addEventListener('change', rememberStyle);
+    applyRememberedStyle();
     $('crpPreview').addEventListener('click', ()=> previewing ? stopPreview() : startPreview());
     $('crpCopyBar').addEventListener('click', copyBar);
     $('crpPasteBar').addEventListener('click', pasteBar);
@@ -285,7 +299,7 @@
   function openEditor(){
     // Edit the song's drums: its first Track Master region, which is what plays.
     try{window.CRPParts?.syncDrumMasterToBeatMaker?.();}catch(e){console.warn('Could not load the song\'s drums into Beat Maker',e);}
-    renderEditor(); $('crpBeatModal').classList.add('open');
+    applyRememberedStyle(); renderEditor(); $('crpBeatModal').classList.add('open');
     $('crpBeatClose')?.focus();
   }
   function closeEditor(){
@@ -298,7 +312,7 @@
     }
   }
   function renderEditor(){
-    $('crpBarsSelect').value=String(beat.bars); $('crpResolution').value=String(beat.resolution); if($('crpFeel')) $('crpFeel').value=beat.feel||'normal'; updateVolumeControls();
+    $('crpBarsSelect').value=String(beat.bars); $('crpResolution').value=String(beat.resolution); if($('crpFeel')) $('crpFeel').value=beat.feel||'normal'; if($('crpSwing')) $('crpSwing').value=beat.swing||'straight'; updateVolumeControls();
     renderBarTabs(); renderGrid();
     $('crpBeatStatus').textContent=`${countHits()} hits • BPM ${getBpm()}`;
   }
@@ -404,6 +418,163 @@
   function status(s){ if($('crpBeatStatus')) $('crpBeatStatus').textContent=s; }
 
 
+  // --- Genre / Style beat library -------------------------------------------
+  // The same genres and styles as Scale Rider. Each style lists drum parts for
+  // Simple (s), Medium (m, adds to s) and Busy (b, adds to m); an array is a set
+  // of variations to pick from. A part is a pattern string across one bar:
+  // 4 chars = quarters, 8 = 8ths, 16 = 16ths, 32 = 32nds. 'x' is a hit, '?' a hit
+  // half the time (fresh every bar), '|' starts the next bar's pattern. K and S
+  // are the style's kick and snare; '' removes a part. sw is the swing it plays
+  // with (shuffle turns 16ths 1-e-& into triplets), fill the kind of fill,
+  // crash the complexity from which bar 1 opens with a crash, roll trap hat rolls.
+  const E='xxxxxxxx',Q='xxxx',B4='.x.x',B8='..x...x.',B16='....x.......x...',H='xxxxxxxxxxxxxxxx',
+    JR='x...x.x.x...x.x.',FT='....x.......x...',TRI='xxx.xxx.xxx.xxx.',OFF8='.x.x.x.x',DEM='...x..x....x..x.',
+    GUIRA='x.xxx.xxx.xxx.xx',BELL12='x.x..xx..x..x.x.',CLAVE32='x.....x.....x...|....x...x.......',
+    CLAVE23='....x...x.......|x.....x.....x...',BOSSA='x..x..x...x..x..',TUMBAO='....x.......x.x.',
+    H16S='x.xxx.xxx.xxx.xx',H16O='xx.xxx.xxx.xxx.x';
+  const BEAT_STYLES={
+    Classical:{kit:['kick1','snare1'],styles:{
+      Baroque:{fill:'timpani',s:{tomLow:'x.x.'},m:{tomLow:'x...x...',tomMid:'..x...x.'},b:{tomLow:'x..xx...x..xx...',tomMid:'..x...x.'}},
+      Classical:{fill:'timpani',crash:'b',s:{tomLow:'x.x.'},m:{tomLow:'x.x.',tomMid:'.x.x',tamb:''},b:{tomLow:'x.x.x.xx',tomMid:'.x.x',K:'x...'}},
+      Romantic:{fill:'timpani',crash:'m',s:{tomLow:'x...'},m:{tomLow:'x...x...',K:'x...'},b:{tomLow:'x...x...x...xxxx',K:'x.x.',crash:'x...'}}}},
+    Country:{kit:['kick1','snare1'],styles:{
+      Traditional:{sw:'light',fill:'rock',s:{K:'x.x.',rim:B4,chh:E},m:{S:B4,rim:''},b:{K:'x...x.?.',S:'....x..?....x...',tamb:B4}},
+      Modern:{fill:'rock',crash:'m',s:{K:'x.x.',S:B4,chh:E},m:{K:'x.....x.x.......',tamb:B4},b:{K:'x.....x.x.....x.',chh:H16S,ohh:'..............x.'}},
+      Outlaw:{sw:'shuffle',fill:'jazz',s:{K:'x.x.',S:B4,chh:E},m:{K:'x...x..x',S:B8},b:{S:'....x.?.....x.?.',ride:E,chh:FT}}}},
+    Cultural:{kit:['kick1','snare1'],styles:{
+      African:{sw:'shuffle',fill:'perc',s:{cowbell:BELL12,K:'x.x.',shaker:TRI},m:{conga:'..x...x...x.x.x.',rim:'......x.......x.'},b:{conga:'.xx..xx..xx..xx.',tomLow:'x.....x.........',K:'x.....x.x.......'}},
+      Arabic:{fill:'perc',s:[{K:'x...x...',rim:'.x.x..x.'}],m:[{K:'x...x...',rim:'.x.x..x.',tamb:E},{K:'xx..x...',rim:'...x..x.',tamb:E},{K:'x..xx...',rim:'.x....x.',tamb:E}],b:{tamb:H,conga:'x...x...',rim:'..x..xx...x.x.x.'}},
+      Chinese:{fill:'perc',crash:'m',s:{tomLow:'x...x...',rim:'..x...x.'},m:{tomLow:'x..xx...',rim:'xx.x..x.'},b:{tomLow:'x.x.xx..x.x.x...',rim:'x.xxx.x.x.xxx.x.',tomMid:'.......x'}},
+      Indian:{sw:'light',fill:'perc',s:{tomLow:'xx....x.',conga:'x.xxx.xx',rim:'.....x..'},m:{shaker:E},b:{conga:'x.xxx.xxx.xxx.xx',shaker:H,K:'x.......x.......'}},
+      Japanese:{fill:'perc',crash:'b',s:{tomLow:'x.x.',rim:B4},m:{tomLow:'x..x..x.',tomMid:'....x.x.',rim:'x.x.x.x.'},b:{tomLow:'x..x..x...x.x.xx',tomMid:'..x...x.xx..x...',tomHi:'....x...',rim:E}},
+      Latin:{fill:'latin',s:{rim:CLAVE32,conga:TUMBAO,shaker:E},m:{cowbell:Q,K:'x.........x.....'},b:{shaker:H,tomHi:'..............xx',conga:'..x.x.x...x.x.xx'}}}},
+    EDM:{kit:['kick2','snare2'],styles:{
+      House:{sw:'swing16',fill:'edm',crash:'m',s:{K:Q,clap:B4,ohh:OFF8},m:{chh:H16O,tamb:B4},b:{rim:'...x..x....x..x.',conga:'......x.....x.x.',shaker:H}},
+      Techno:{fill:'edm',crash:'m',s:{K:Q,ohh:OFF8},m:{chh:H,clap:B4},b:{rim:'..x..x..x.....x.',ride:E}},
+      Trance:{fill:'edm',crash:'s',s:{K:Q,ohh:OFF8,clap:B4},m:{chh:H},b:{ride:E,S:B4}},
+      Dubstep:{kit:['kick3','snare4'],fill:'edm',crash:'m',s:{K:'x.........x.....',S:'........x.......',chh:E},m:{chh:'x.xxx.x.x.xxx.x.',K:'x.........x..x..'},b:{roll:1,K:'x.....x...x..x..',ohh:'..............x.',clap:'........x.......'}},
+      'Future Bass':{kit:['kick3','snare2'],fill:'trap',crash:'m',s:{K:'x.....x...x.....',S:'........x.......',chh:E},m:{clap:'........x.......',chh:'x.xxx.xxx.xxx.xx'},b:{roll:1,ohh:'......x.......x.',K:'x.....x...x..x..'}},
+      'Drum & Bass':{kit:['kick1','snare2'],fill:'edm',crash:'m',s:{K:'x.........x.....',S:B16,chh:E},m:{S:'....x..?....x...',chh:'x.xxx.x.x.xxx.x.'},b:{K:'x.x.......x.....',S:'....x..x.x..x..?',ride:E,chh:''}},
+      Synthwave:{kit:['kick2','snare2'],fill:'rock',crash:'m',s:{K:'x.x.',S:B4,chh:E},m:{K:Q,clap:B4,chh:H},b:{tamb:B4,ohh:'..............x.',tomHi:'..............xx'}}}},
+    Metal:{kit:['kick1','snare1'],styles:{
+      Heavy:{fill:'metal',crash:'s',s:{K:'x...x...',S:B8,chh:E},m:{K:'x.x.x.x.x.x.x.x.',ride:E,chh:''},b:{K:'x.xxx.xxx.xxx.xx',crash:Q,ride:''}},
+      Thrash:{fill:'metal',crash:'s',s:{K:'x.x.x.x.',S:OFF8,chh:E},m:{K:'x.x.x.x.',S:OFF8,crash:'x...',chh:E},b:{K:H,S:B4,crash:Q,chh:''}},
+      Doom:{fill:'rock',crash:'s',s:{K:'x...',S:'..x.',ride:Q},m:{K:'x..x....x.......',crash:'x...'},b:{K:'x.x..x..x...x...',tomLow:'..............xx'}},
+      Metalcore:{fill:'metal',crash:'s',s:{K:'x.x.x.x.',S:B4,chh:E},m:[{K:H16S,S:B4,crash:Q,chh:''},{K:'xx..x...xx.x....',S:'........x.......',crash:'x...x...',chh:''}],b:{K:H,S:B4,crash:Q,chh:''}},
+      Progressive:{fill:'metal',crash:'m',s:{K:'x.....x.x.......',S:B16,ride:E},m:{K:'x..x..x..x..x.x.',rideBell:'x..x..x.',ride:'x.x.x.x.'},b:{K:'x..x..x..x..x.xx',S:'....x..?....x.x.',rideBell:'x..x..x..x..x.x.'}}}},
+    Pop:{kit:['kick1','snare2'],styles:{
+      Contemporary:{fill:'rock',crash:'m',s:{K:'x...x...',S:B8,chh:E},m:{K:'x.....x.x.......',clap:B16,shaker:OFF8},b:{chh:H16S,ohh:'..............x.',K:'x.....x.x.....x.'}},
+      Ballad:{fill:'soft',crash:'b',s:{K:'x...',rim:B4,chh:Q},m:{K:'x.......x.x.....',chh:E},b:{S:B4,rim:'',ohh:'..............x.',tomLow:'..........?.....'}},
+      Dance:{kit:['kick2','snare2'],fill:'edm',crash:'s',s:{K:Q,clap:B4,chh:E},m:{ohh:OFF8,chh:H16O,S:B4},b:{tamb:B4,shaker:H}},
+      'K-Pop':{kit:['kick2','snare2'],fill:'edm',crash:'s',s:{K:'x.....x.x.......',S:B16,clap:B16,chh:E},m:{K:'x..x..x.x.....x.',chh:H16S,ohh:'......x.......x.'},b:{roll:1,K:'x..x..x.x.x...x.',S:'....x..?....x..x'}},
+      'Indie Pop':{fill:'rock',crash:'m',s:{K:'x...x...',S:B8,chh:E},m:{K:'x..x..x.',tamb:B8,shaker:H},b:{tomLow:E,chh:'',ohh:OFF8}},
+      'Synth-Pop':{kit:['kick2','snare2'],fill:'rock',crash:'m',s:{K:'x.x.',S:B4,chh:E},m:{K:'x.....x.x.......',clap:B4,chh:H},b:{ohh:OFF8,tamb:B4,chh:H16O}}}},
+    Rap:{kit:['kick2','snare3'],styles:{
+      'Hip Hop':{sw:'swing16',fill:'hiphop',s:{K:'x.........x.....',S:B16,chh:E},m:[{K:'x......x..x.....',chh:'x.x?x.x?x.x?x.x?',clap:'....?.......?...'},{K:'x.....x...x..x..',chh:'x.x?x.x?x.x?x.x?'}],b:{K:'x.x....x..x..x..',chh:'x?xxx?xxx?xxx?xx',ohh:'......x.......?.',rim:'..........?.....'}},
+      'Boom Bap':{kit:['kick1','snare5'],sw:'swing16',fill:'hiphop',s:{K:'x......x..x.....',S:B16,chh:E},m:[{K:'x......x..x.....',rim:'..........?.....'},{K:'x.x.......x..x..'},{K:'x.....x...x...?.'}],b:{chh:'x.x?x.x?x.x?x.x?',ohh:'..............x.',K:'x.x....x.xx...x.'}},
+      'G-Funk':{kit:['kick1','snare2'],sw:'swing16',fill:'hiphop',s:{K:'x.........x.....',S:B16,clap:B16,chh:E},m:{K:'x......xx.x.....',chh:H,ohh:'......?.......?.',tamb:B16},b:{K:'x..x...x..x..x..',cowbell:'..x...?...x...?.',conga:'...x...x...x...x'}},
+      Trap:{kit:['kick3','snare4'],fill:'trap',s:{K:'x.....x...x.....',S:'........x.......',chh:E},m:[{chh:H,roll:1,K:'x.....x...x..x..',clap:'........?.......',ohh:'..............?.'},{chh:H,roll:1,K:'x..x......x.x...'},{chh:H,roll:1,K:'x.....x.x.....x.'}],b:{roll:2,K:'x..x..x...x..x.x',S:'........x......?'}},
+      Drill:{kit:['kick3','snare4'],fill:'trap',s:{K:'x.........x.....',S:'........x.......',chh:'x..x..x.x..x..x.'},m:{K:'x.....x...x.....|x......x..x..x..',S:'........x.......|........x.....x.'},b:{roll:1,ohh:'......?.........',rim:'...?.......?....'}},
+      'Lo-Fi':{kit:['kick1','snare5'],sw:'swing16',fill:'hiphop',s:[{K:'x......x..x.....',S:B16,chh:E},{K:'x......x..x.....',rim:B16,chh:E}],m:{chh:'x.x.x.x.x?x.x.x.',shaker:'..?...?...?...?.',K:'x......x..x..?..'},b:{K:'x.x....x..x..?..',ohh:'..............?.',rim:'..........?.....'}},
+      Memphis:{kit:['kick3','snare3'],fill:'trap',s:{K:'x.........x.....',S:B16,chh:E,cowbell:'x..x..x...x..x..'},m:{chh:H,K:'x.....xx..x.....',cowbell:'x..x..x.x..x..x.'},b:{roll:1,K:'x.x...xx..x..x..'}}}},
+    Worship:{kit:['kick1','snare1'],styles:{
+      Gospel:{sw:'swing16',fill:'gospel',crash:'m',s:{K:'x.....x.x.......',S:B16,chh:E},m:{chh:H,S:'....x..?....x...',K:'x.....x.x..x....'},b:{K:'x..x..x.x..x..x.',S:'....x.?x....x.?x',ohh:'..............x.'}},
+      'Contemporary Worship':{fill:'rock',crash:'m',s:{K:'x...x...',rim:B8,chh:E},m:{K:'x.....x.x.......',S:B16,rim:'',ride:E,chh:''},b:{K:Q,tomLow:E,tamb:B4}},
+      'Black Gospel':{sw:'swing16',fill:'gospel',crash:'s',s:{K:'x.x.',S:B4,chh:E},m:{K:'x..x..x.x..x....',S:'....x..x....x.xx',chh:H,ohh:'..............x.'},b:{K:'x.xx..x.x.xx..x.',S:'....x..?.x..x..?',ohh:'......x.......x.'}},
+      'Southern Gospel':{sw:'shuffle',fill:'jazz',s:{K:'x.x.',S:B4,chh:E},m:{K:'x..xx..x',S:B8,ride:'x.x.x.x.x.x.x.x.',chh:FT},b:{S:'..?.x.?...?.x.?.',tamb:B4}},
+      'Urban Gospel':{kit:['kick2','snare2'],sw:'swing16',fill:'gospel',crash:'m',s:{K:'x......x..x.....',S:B16,clap:B16,chh:E},m:{chh:H,K:'x.x....x..x..x..',ohh:'..............?.'},b:{S:'....x..?.?..x...',chh:'x.xxx.xxx?xxx.xx',K:'x.x...xx..x..x..'}},
+      'Praise & Worship':{fill:'rock',crash:'s',s:{K:'x.x.',S:B4,chh:E},m:{K:Q,ohh:OFF8,chh:'x.x.x.x.',tamb:B4},b:{chh:H16O,tomLow:'..............xx'}},
+      'Traditional Hymns':{fill:'soft',crash:'b',s:{K:'x.x.',rim:B4},m:{ride:Q},b:{S:B4,rim:'',tomLow:'x...',ride:E}},
+      'Modern Hymns':{fill:'rock',crash:'b',s:{K:'x...x...',rim:B8,chh:E},m:{K:'x.....x.x.......',S:B16,rim:'',ride:E,chh:''},b:{K:Q,tomLow:E}},
+      'Worship Ballads':{fill:'soft',crash:'b',s:{K:'x...',rim:B4,chh:Q},m:{K:'x.......x.x.....',chh:E},b:{S:B4,rim:'',ride:E,chh:'',tomLow:'..x...x.'}},
+      'Acoustic Worship':{fill:'soft',s:{K:'x...x...',rim:B8,shaker:E},m:{K:'x...x.x.',shaker:'x.x?x.x?x.x?x.x?',tamb:B8},b:{rim:'....x..?....x..?',conga:'......x.......x.'}},
+      'Gospel Choir':{sw:'shuffle',fill:'gospel',crash:'m',s:{K:'x.x.',clap:B4,tamb:B4},m:{S:B4,chh:E,K:'x...x..x'},b:{ride:E,S:'....x.x.....x.x.',tamb:E}},
+      'Contemporary Christian (CCM)':{fill:'rock',crash:'m',s:{K:'x...x...',S:B8,chh:E},m:{K:'x.....x.x.......',tamb:B4},b:{chh:H16S,ohh:'..............x.',K:'x.....x.x.....x.'}}}},
+    Rock:{kit:['kick1','snare1'],styles:{
+      Classic:{fill:'rock',crash:'m',s:{K:'x...x...',S:B8,chh:E},m:{K:'x.....x.x.......',ohh:'.......?'},b:{K:'x.....x.x.....x.',ride:E,chh:'',ohh:''}},
+      Alternative:{fill:'rock',crash:'m',s:{K:'x...x...',S:B8,chh:E},m:{K:'x..x....x.x.....',ohh:E,chh:''},b:{K:'x..x..x.x.x...x.',S:'....x.......x..?',ride:E,ohh:''}},
+      Punk:{fill:'rock',crash:'s',s:{K:'x...x...',S:B8,chh:E},m:{K:'x.x.x.x.',S:OFF8},b:{K:'x.xxx.xx',S:OFF8,crash:Q,chh:''}},
+      Grunge:{fill:'rock',crash:'s',s:{K:'x...x...',S:B8,chh:E},m:{K:'x..x.x..',ohh:E,chh:''},b:{K:'x..x..x.x.x...x.',S:'....x.......x.x.',crash:'x...'}},
+      'Hard Rock':{fill:'rock',crash:'s',s:{K:'x...x...',S:B8,chh:E},m:{K:'x.x.....x.x.....'},b:{K:'x.x...x.x.x...x.',ride:E,rideBell:Q,chh:''}},
+      Progressive:{fill:'rock',crash:'m',s:{K:'x.....x.x.......',S:B16,chh:E},m:{K:'x..x..x...x..x..',S:'....x.......x..?',rideBell:'x..x..x.',chh:''},b:{K:'x..x..x.x..x..x.',S:'....x..?..x.x...',ride:E}},
+      Indie:{fill:'rock',crash:'m',s:{K:'x...x...',S:B8,chh:E},m:[{K:'x.x...x.',tomLow:Q,tamb:B8},{K:Q,ohh:OFF8,chh:'x.x.x.x.'}],b:{K:'x..x..x.x.x.....',tomLow:E,chh:''}},
+      'Pop Punk':{fill:'rock',crash:'s',s:{K:'x...x...',S:B8,chh:E},m:{K:'x..xx...'},b:[{K:'x.x.x.x.',S:OFF8,crash:Q,chh:''},{K:'x.xxx.x.',crash:Q,chh:''}]}}},
+    'R&B':{kit:['kick2','snare2'],styles:{
+      'Classic R&B':{kit:['kick1','snare1'],sw:'light',fill:'rock',s:{K:'x...x...',S:B8,chh:E,tamb:B8},m:{K:'x.....x.x.......',S:'....x..?....x...'},b:{chh:H16S,K:'x.....x.x..x....'}},
+      '90s R&B':{kit:['kick2','snare3'],sw:'swing16',fill:'hiphop',s:{K:'x......x..x.....',S:B16,clap:B16,chh:'x.x.x.x.x.x.x.x.'},m:{K:'x..x...x..x.....',chh:H,rim:'..........?.....'},b:{K:'x..x..xx..x..x..',S:'....x..?....x..?',ohh:'..............x.',tamb:B16}},
+      'Neo-Soul':{kit:['kick1','snare5'],sw:'swing16',fill:'hiphop',s:{K:'x......x..x.....',rim:B16,chh:E},m:{S:B16,rim:'',chh:'x.x?x.x?x.x?x.x?',K:'x......x.x...?..'},b:{S:'..?.x..?.?..x..?',ohh:'......?.......x.'}},
+      'Contemporary R&B':{kit:['kick3','snare2'],fill:'trap',s:{K:'x.........x.....',S:'........x.......',chh:E},m:{chh:H,roll:1,K:'x......x..x.....'},b:{roll:2,K:'x..x...x..x..x..',rim:'....?.......?...'}},
+      'Slow Jam':{kit:['kick1','snare2'],sw:'swing16',fill:'soft',s:{K:'x.......x.x.....',S:B16,chh:E},m:{chh:'x.x?x.x?x.x?x.x?',K:'x......xx.x.....',shaker:H},b:{ohh:'..............x.',rim:'..?.......?.....',tamb:B16}},
+      'Alternative R&B':{kit:['kick3','snare5'],fill:'trap',s:{K:'x.........x.....',rim:'........x.......',chh:Q},m:{K:'x......x..x.....',S:'........x.......',rim:'...?......?.....',chh:'x.x?x.x.x.x?x.x.'},b:{roll:1,K:'x..x...x..x..?..',ohh:'......?.......?.'}}}},
+    Soul:{kit:['kick1','snare1'],styles:{
+      Motown:{sw:'light',fill:'rock',s:{K:'x.x.',S:B4,tamb:B4,chh:E},m:{K:'x..xx...',S:Q},b:{K:'x..xx..x',tamb:E}},
+      'Southern Soul':{sw:'light',fill:'rock',s:{K:'x...x...',S:B8,chh:E},m:{K:'x.....x.x.......',tamb:B8},b:{K:'x..x..x.x..x....',S:'....x..?....x...'}},
+      'Classic Soul':{sw:'light',fill:'rock',s:{K:'x.x.',S:B4,chh:E},m:{K:'x.....x.x.......',tamb:B4},b:{chh:H16S,K:'x.....x.x..x....',S:'....x..?....x...'}},
+      'Philly Soul':{fill:'rock',crash:'m',s:{K:Q,S:B4,chh:E},m:{ohh:OFF8,chh:H16O,tamb:E},b:{conga:'...x..x....x..x.',shaker:H}}}},
+    Funk:{kit:['kick1','snare1'],styles:{
+      'Classic Funk':{sw:'swing16',fill:'rock',s:{K:'x.....x...x.....',S:B16,chh:'x.x.x.x.x.x.x.x.'},m:{K:'x.x.......x..x..',S:'....x..?.?..x..?',chh:'xxxxxxx.xxxxxxxx',ohh:'.......x........'},b:{S:'....x..x.x.x..x.',ohh:'.......x.......?'}},
+      'P-Funk':{sw:'swing16',fill:'rock',s:{K:'x.....x...x.....',S:B16,chh:E},m:{K:'x..x..x...x.....',chh:'x.x.x.x.x.x.x.x.',clap:B16,ohh:'..............x.'},b:{K:'x..x..x..xx...x.',S:'....x..?....x.?.',cowbell:'...x..x...x...x.'}},
+      Disco:{fill:'rock',crash:'m',s:{K:Q,S:B4,chh:E},m:{ohh:OFF8,chh:'x.x.x.x.',clap:B4},b:{chh:H16O,conga:'..x...x...x...x.',S:'....x..?....x...'}},
+      Boogie:{kit:['kick2','snare2'],sw:'swing16',fill:'rock',s:{K:'x.....x.x.......',clap:B4,chh:E},m:{K:'x..x..x.x.......',chh:'x.x.x.x.x.x.x.x.',ohh:'..x...x...x...x.',S:B4},b:{tamb:H16S,K:'x..x..x.x..x..x.'}}}},
+    Jazz:{kit:['kick1','snare1'],styles:{
+      Standards:{sw:'shuffle',fill:'jazz',s:{ride:JR,chh:FT},m:{S:'......?.....?.?.',K:'x.........?.....'},b:{S:'..?...x...?...x.',K:'x.....?.....?...'}},
+      Bebop:{sw:'shuffle',fill:'jazz',s:{ride:JR,chh:FT},m:{S:'......x...?.....',K:'..........?.....'},b:{S:'..x...x.?.x...x.',K:'x.....?...x.....'}},
+      Modal:{sw:'shuffle',fill:'jazz',s:{ride:JR,chh:FT},m:{S:'..x.....x.?.....',K:'x.....x.........'},b:{ride:'x.x.x.x.x.x.x.x.',S:'.xx...x..xx...x.',tomHi:'.....x..........',tomLow:'.........x......'}},
+      'Bossa Nova':{fill:'soft',s:{rim:BOSSA,K:'x..xx..xx..xx..x',chh:E},m:{shaker:H16S},b:{ride:E,chh:FT,conga:'......x.......x.'}},
+      'Smooth Jazz':{kit:['kick1','snare2'],sw:'swing16',fill:'soft',s:{K:'x.....x.x.......',S:B16,chh:E},m:{chh:H,shaker:'x.x.x.x.x.x.x.x.'},b:{S:'....x..?....x..?',ohh:'..............x.',rideBell:'..x...x.'}},
+      'Jazz Ballad':{sw:'shuffle',fill:'jazz',s:{ride:Q,chh:FT},m:{ride:JR,K:'x.......'},b:{S:'......?.....?...',tomLow:'..........x.....'}},
+      'Gypsy Jazz':{sw:'shuffle',fill:'jazz',s:{K:'x.x.',rim:B4},m:{ride:JR,chh:FT},b:{S:'......?.....?...',K:'x.x.....?.......'}}}},
+    Blues:{kit:['kick1','snare1'],styles:{
+      '12-Bar':{sw:'shuffle',fill:'jazz',s:{K:'x.x.',S:B4,chh:E},m:{K:Q,S:'..?.x.?...?.x.?.'},b:{ride:E,chh:FT}},
+      'Minor Blues':{sw:'shuffle',fill:'jazz',s:{K:'x.x.',S:B4,ride:E},m:{chh:FT,ride:'x.x.x.x.x.x.x.x.',K:'x.....x...?.....'},b:{S:'..?.x.?...?.x.?.',tomLow:'..............x.'}},
+      'Slow Blues':{sw:'shuffle',fill:'jazz',s:{chh:TRI,K:'x.......x.......',S:B16},m:{K:'x.....x.x.......'},b:{ride:TRI,chh:FT,S:'....x.?.....x.x.',K:'x.....x.x.....x.'}},
+      'Chicago Blues':{sw:'shuffle',fill:'jazz',s:{K:Q,S:B4,chh:E},m:{S:'..?.x.?...?.x.?.',tamb:B4},b:{ride:E,chh:FT}},
+      'Delta Blues':{sw:'shuffle',fill:'soft',s:{K:'x.x.',rim:B4},m:{K:Q,shaker:E},b:{tamb:E,S:'......?.....x...'}},
+      'Blues Rock':{sw:'light',fill:'rock',crash:'m',s:{K:'x...x...',S:B8,chh:E},m:{K:'x.....x.x.......',ride:E,chh:''},b:{K:'x.....x.x.x...x.',S:'....x..?....x...'}}}},
+    Reggae:{kit:['kick1','snare1'],styles:{
+      Roots:{sw:'light',fill:'reggae',s:{K:'..x.',rim:'..x.',chh:E},m:{chh:'x.xxx.x.x.xxx.x.',ohh:'..............?.'},b:{rim:'..x...?.',tomLow:'..............x.'}},
+      Dancehall:{kit:['kick2','snare3'],fill:'reggae',s:{K:'x..x..x...x.....',clap:B16,chh:E},m:{rim:'..x..x....x..x..',chh:H},b:{K:'x..x..x.x..x..x.',ohh:'......?.......?.'}},
+      Ska:{sw:'light',fill:'rock',s:{K:'x.x.',S:B4,chh:E},m:{ohh:OFF8,chh:'x.x.x.x.'},b:{K:Q,ride:E,chh:''}},
+      'Lovers Rock':{sw:'light',fill:'reggae',s:{K:'..x.',rim:'..x.',chh:E},m:{K:'x.x.',rim:B4,chh:H16S},b:{shaker:H,ohh:'..............x.'}},
+      Dub:{fill:'reggae',s:{K:'..x.',rim:'..x.',chh:'x.x.x.x.'},m:{S:'..x.',rim:'......?.',chh:OFF8},b:{K:Q,ohh:OFF8,chh:'',tomLow:'..............xx'}}}},
+    Folk:{kit:['kick1','snare1'],styles:{
+      Traditional:{fill:'soft',s:{K:'x.x.',tamb:B4},m:{rim:B4,shaker:E},b:{tomLow:'x...x...',S:B4,rim:''}},
+      Americana:{sw:'light',fill:'rock',s:{K:'x...x...',rim:B8,chh:E},m:{K:'x.....x.x.......',S:B16,rim:'',tamb:B8},b:{tomLow:E,ride:E,chh:''}},
+      Bluegrass:{fill:'soft',s:{K:'x.x.',rim:B4},m:{chh:E},b:{S:B4,rim:'',chh:H16S}},
+      Celtic:{sw:'shuffle',fill:'perc',s:{tomLow:'x...x...x...x...',tomMid:'..x...x...x...x.'},m:{tomMid:'.xx..xx..xx..xx.',K:'x.......x.......'},b:{tamb:'x.x.x.x.x.x.x.x.'}},
+      'Indie Folk':{fill:'soft',s:{K:'x.x.',clap:B4},m:{tamb:B4,tomLow:Q},b:{tomLow:E,shaker:H}}}},
+    Latin:{kit:['kick1','snare1'],styles:{
+      Reggaeton:{kit:['kick2','snare3'],fill:'edm',s:{K:Q,S:DEM},m:{chh:E,clap:'....?.......?...'},b:{chh:H,tomHi:'..............xx',ohh:'......?.........'}},
+      Salsa:{fill:'latin',s:{rim:CLAVE23,conga:TUMBAO,cowbell:Q},m:{tomHi:'x.x.x.x.x.x.x.x.',shaker:E},b:{cowbell:'x.x.xx.xx.xxx.x.',K:'......x.......x.'}},
+      Bachata:{fill:'latin',s:{shaker:GUIRA,conga:E},m:{K:'x.x.',conga:'x.xxx.x.x.xxx.x.'},b:{rim:B8,tomHi:'..............xx'}},
+      Cumbia:{fill:'latin',s:{shaker:GUIRA,conga:OFF8,K:'x.x.'},m:{cowbell:Q,rim:B8},b:{tamb:B4,K:'x..xx..x'}},
+      'Latin Pop':{kit:['kick2','snare2'],fill:'latin',crash:'m',s:{K:'x.x.',S:B4,shaker:E,conga:'......x.......x.'},m:{K:Q,S:DEM,chh:E},b:{chh:H,tomHi:'..............x.',shaker:''}}}},
+    Afrobeats:{kit:['kick2','snare2'],styles:{
+      Afrobeats:{sw:'swing16',fill:'perc',s:{K:'x.......x.......',rim:DEM,shaker:H16S},m:{clap:B16,conga:'..x.x...x.x.x...',K:'x.......x..x....'},b:{cowbell:'x.x..x.x.x..x.x.',tomHi:'..............x.'}},
+      Amapiano:{sw:'swing16',fill:'perc',s:{K:Q,clap:B4,shaker:H16S},m:{tomLow:'x..x..x...x.x...',rim:'..x..x....x..x..'},b:{conga:'...x..x....x..x.',ohh:OFF8}},
+      'Afro-Fusion':{sw:'swing16',fill:'perc',s:{K:'x.....x...x.....',rim:DEM,shaker:H16S},m:{clap:B16,conga:'..x...x...x.x...'},b:{tomHi:'..............x.',chh:'x.x.x.x.x.x.x.x.'}},
+      Highlife:{sw:'light',fill:'perc',s:{cowbell:'x..x..x...x.x...',K:'x.......x.......',shaker:E},m:{S:B16,conga:'..x...xx..x...xx'},b:{chh:H16S,tomLow:'..............x.'}}}}
+  };
+  // Fills: parts from `from` (a canonical step) to the bar end; the pattern
+  // string spreads evenly over that span. Hats, snares, toms and claps there
+  // make way; kicks and hand percussion keep playing unless the fill sets them.
+  const FILLS={
+    rock:{s:{from:48,S:'x.x.',tomLow:'.x.x'},m:{from:48,S:'x.x.....',tomHi:'....x...',tomMid:'......x.',tomLow:'.......x'},b:{from:32,S:'x.xx....',tomHi:'....xx..',tomMid:'......x.',tomLow:'.......x'}},
+    metal:{s:{from:48,S:'xxxx'},m:{from:48,S:'xx..',tomHi:'..x.',tomLow:'...x',K:'xxxx'},b:{from:32,S:'xxxx....',tomHi:'....xx..',tomMid:'......x.',tomLow:'.......x',K:E}},
+    jazz:{s:{from:48,S:'x.x.'},m:{from:48,S:'x...',tomHi:'.x..',tomLow:'..x.',K:'..x.'},b:{from:32,S:'xxx.....',tomHi:'....x...',tomMid:'.....x..',tomLow:'......x.',K:'..x...x.'}},
+    edm:{s:{from:48,S:'xxxx'},m:{from:32,S:'x.x.xxxx'},b:{from:0,S:'x...x...x...x...x.x.x.x.xxxxxxxx'}},
+    trap:{s:{from:48,chh:'x.x.xxxx'},m:{from:48,chh:E,S:'......xx',K:'x...'},b:{from:32,chh:'x.x.x.x.xxxxxxxx',S:'x...........x.xx',K:'x.....x.........'}},
+    hiphop:{s:{from:48,S:'x..x',K:'..x.'},m:{from:48,S:'x.xx',K:'..x.'},b:{from:48,S:'x.xx',tomLow:'.x..',K:'..x.',chh:E}},
+    latin:{s:{from:48,tomHi:'x.x.',tomLow:'...x'},m:{from:48,tomHi:'xx..',tomMid:'..x.',tomLow:'...x'},b:{from:32,tomHi:'x.xxx...',tomMid:'.....xx.',tomLow:'.......x'}},
+    reggae:{s:{from:48,S:'x.xx'},m:{from:48,S:'x.x.',tomHi:'.x..',tomLow:'...x'},b:{from:32,S:'x..x..x.',tomHi:'.x...x..',tomLow:'.......x'}},
+    gospel:{s:{from:48,S:'x.xx'},m:{from:48,K:'x..x..x.',S:'.xx.xx.x'},b:{from:32,K:'x..x..x..x..x...',S:'.xx.xx.xx.xx.x..',tomHi:'..............x.',tomLow:'...............x'}},
+    soft:{s:{from:48,S:'...x'},m:{from:48,S:'x...',tomHi:'..x.',tomLow:'...x'},b:{from:48,S:'x.x.....',tomHi:'....x...',tomMid:'.....x..',tomLow:'......x.'}},
+    timpani:{s:{from:48,tomLow:'x.x.'},m:{from:48,tomLow:E},b:{from:32,tomLow:H}},
+    perc:{s:{from:48,conga:'x.x.'},m:{from:48,conga:'xx..',tomHi:'..x.'},b:{from:32,conga:'xxx.....',tomHi:'....xx..',tomLow:'......x.'}}
+  };
+  // Older builds (and saved Studio links) name a style by one word.
+  const LEGACY_STYLES={rock:['Rock','Classic'],pop:['Pop','Contemporary'],rap:['Rap','Hip Hop'],trap:['Rap','Trap'],boombap:['Rap','Boom Bap'],gfunk:['Rap','G-Funk']};
+
   // --- Style-aware beat generator -----------------------------------------
   // Patterns are written on the canonical 64-step grid:
   // 0,16,32,48 = quarter notes; 8-step spacing = eighth notes;
@@ -419,140 +590,115 @@
   function clearAllBeat(){
     DRUMS.forEach(([id])=>{ for(let b=0;b<16;b++) beat.tracks[id][b]=[]; });
   }
-  function humanVariation(bar, complexity){
-    // Tasteful ghost/percussion variation; timing remains exactly on-grid.
-    const amount = complexity==='simple' ? .10 : complexity==='busy' ? .34 : .20;
-    if(chance(amount)) addHit('rim',bar,pick([12,28,44,60]));
-    if(chance(amount*.75)) addHit('shaker',bar,pick([8,24,40,56]));
+  function styleEntry(genre,style){
+    const G=BEAT_STYLES[genre],st=G?.styles?.[style];
+    return st?{...st,genre,style,kit:st.kit||G.kit}:null;
   }
-  function hatLine(bar, style, complexity){
-    const busy=complexity==='busy', simple=complexity==='simple';
-    if(style==='rock'){
-      addMany('chh',bar, simple?[0,8,16,24,32,40,48,56]:
-        Array.from({length:16},(_,i)=>i*4));
-      if(!simple && chance(.35)) addHit('ohh',bar,56);
-    }else if(style==='pop'){
-      addMany('chh',bar, simple?[0,8,16,24,32,40,48,56]:
-        Array.from({length:16},(_,i)=>i*4));
-      if(chance(.45)) addHit('ohh',bar,56);
-      if(!simple && chance(.45)) addMany('shaker',bar,[8,24,40,56]);
-    }else if(style==='rap' || style==='boombap' || style==='gfunk'){
-      addMany('chh',bar, simple?[0,8,16,24,32,40,48,56]:
-        Array.from({length:16},(_,i)=>i*4).filter(()=>chance(busy?.92:.78)));
-      if(chance(style==='gfunk'?.55:.28)) addHit('ohh',bar,pick([24,56]));
-      if(busy && chance(.45)) addMany('chh',bar,[54,58,60,62]);
-    }else if(style==='trap'){
-      addMany('chh',bar,Array.from({length:16},(_,i)=>i*4));
-      const rolls=simple?0:(busy?2:1);
-      for(let r=0;r<rolls;r++){
-        const start=pick([12,28,44,52]);
-        [0,2,4,6].forEach(x=>addHit('chh',bar,start+x));
-        if(busy && chance(.45)) [0,1,2,3].forEach(x=>addHit('chh',bar,start+4+x));
-      }
-      if(chance(.38)) addHit('ohh',bar,pick([24,56]));
+  // 'Genre|Style', {genre,style}, or an older one-word style (rap, trap, ...).
+  function resolveStyle(x){
+    if(x&&typeof x==='object')return styleEntry(x.genre,x.style);
+    const v=String(x||'');if(LEGACY_STYLES[v])return styleEntry(...LEGACY_STYLES[v]);
+    const cut=v.indexOf('|');return cut>0?styleEntry(v.slice(0,cut),v.slice(cut+1)):null;
+  }
+  function chosenStyle(){ return styleEntry($('crpBeatGenre')?.value,$('crpBeatStyle')?.value)||styleEntry('Rap','Hip Hop'); }
+  function fillStyleOptions(genre,style){
+    const sel=$('crpBeatStyle'),G=BEAT_STYLES[genre];if(!sel||!G)return;
+    const names=Object.keys(G.styles).sort();
+    sel.innerHTML=names.map(n=>`<option value="${esc(n)}">${esc(n)}</option>`).join('');
+    sel.value=names.includes(style)?style:names[0];
+  }
+  function setStyleChoice(st){
+    if(!st||!$('crpBeatGenre'))return false;
+    $('crpBeatGenre').value=st.genre;fillStyleOptions(st.genre,st.style);return true;
+  }
+  // The generator starts on the genre and style last picked in Scale Rider, unless one
+  // was picked here since.
+  const STYLE_KEY='crp-beat-style-v1',SCALE_RIDER_STYLE_KEY='scale-rider-last-style-v1';
+  function readChoice(key){ try{const c=JSON.parse(localStorage.getItem(key)||'null');return c&&styleEntry(c.genre,c.style)?c:null;}catch{return null;} }
+  function rememberStyle(){ try{localStorage.setItem(STYLE_KEY,JSON.stringify({genre:$('crpBeatGenre').value,style:$('crpBeatStyle').value,at:Date.now()}));}catch{} }
+  function applyRememberedStyle(){
+    const own=readChoice(STYLE_KEY),sr=readChoice(SCALE_RIDER_STYLE_KEY);
+    const c=own&&sr?((Number(sr.at)||0)>(Number(own.at)||0)?sr:own):(own||sr);
+    setStyleChoice(c?styleEntry(c.genre,c.style):styleEntry('Rap','Hip Hop'));
+  }
+  function pickOne(x){ return Array.isArray(x)?pick(x):(x||{}); }
+  // One complexity's parts: Simple, plus Medium's, plus Busy's (one variation of each).
+  function styleLayer(st,complexity){
+    const L={...pickOne(st.s)};
+    if(complexity!=='simple')Object.assign(L,pickOne(st.m));
+    if(complexity==='busy')Object.assign(L,pickOne(st.b));
+    return L;
+  }
+  function partId(st,k){ return k==='K'?st.kit[0]:k==='S'?st.kit[1]:k; }
+  function writePart(id,bar,str,from=0){
+    if(!str||!beat.tracks[id])return;
+    const bars=str.split('|'),v=bars[bar%bars.length],stride=(64-from)/v.length;
+    for(let i=0;i<v.length;i++)if(v[i]==='x'||(v[i]==='?'&&chance(.5)))addHit(id,bar,from+i*stride);
+  }
+  function hatRolls(bar,n,busy){
+    for(let r=0;r<n;r++){
+      const start=pick([12,28,44,52]);
+      [0,2,4,6].forEach(x=>addHit('chh',bar,start+x));
+      if(busy&&chance(.45))[0,1,2,3].forEach(x=>addHit('chh',bar,start+4+x));
     }
   }
-  function grooveBar(bar, style, complexity){
-    const busy=complexity==='busy', simple=complexity==='simple';
-    hatLine(bar,style,complexity);
-
-    if(style==='rock'){
-      addMany('snare1',bar,[16,48]);
-      addMany('kick1',bar,simple?[0,32]:[0,24,32]);
-      if(!simple && chance(.55)) addHit('kick1',bar,pick([8,40,56]));
-      if(busy && chance(.5)) addHit('kick2',bar,pick([12,28,44,60]));
-    }else if(style==='pop'){
-      addMany('snare2',bar,[16,48]); addMany('clap',bar,[16,48]);
-      addMany('kick1',bar,simple?[0,32]:[0,24,32,40]);
-      if(busy && chance(.55)) addHit('kick2',bar,pick([8,28,56]));
-    }else if(style==='rap'){
-      addMany('snare3',bar,[16,48]);
-      if(chance(.45)) addMany('clap',bar,[16,48]);
-      addHit('kick2',bar,0);
-      const pool=simple?[32]:[12,24,32,40,52,56];
-      const n=simple?1:(busy?4:2);
-      for(let i=0;i<n;i++) if(chance(.82)) addHit('kick2',bar,pick(pool));
-      if(!simple && chance(.32)) addHit('rim',bar,44);
-    }else if(style==='trap'){
-      addMany('snare4',bar,[32]); // classic half-time backbeat
-      if(chance(.35)) addHit('clap',bar,32);
-      addHit('kick3',bar,0);
-      const pool=[10,20,26,38,44,52,58];
-      const n=simple?1:(busy?5:3);
-      for(let i=0;i<n;i++) if(chance(.82)) addHit('kick3',bar,pick(pool));
-    }else if(style==='boombap'){
-      addMany('snare5',bar,[16,48]);
-      if(chance(.55)) addHit('rim',bar,44);
-      addHit('kick1',bar,0);
-      const pool=[8,24,28,36,40,56];
-      const n=simple?1:(busy?4:2);
-      for(let i=0;i<n;i++) if(chance(.85)) addHit('kick1',bar,pick(pool));
-    }else if(style==='gfunk'){
-      addMany('snare2',bar,[16,48]);
-      if(chance(.65)) addMany('clap',bar,[16,48]);
-      addHit('kick1',bar,0);
-      const pool=[12,24,36,40,52,56];
-      const n=simple?1:(busy?4:2);
-      for(let i=0;i<n;i++) if(chance(.8)) addHit('kick1',bar,pick(pool));
-      if(!simple && chance(.5)) addHit('cowbell',bar,pick([8,24,40,56]));
-      if(busy && chance(.4)) addHit('conga',bar,pick([12,28,44,60]));
-    }
-    humanVariation(bar,complexity);
+  function grooveBar(bar,st,complexity,L=styleLayer(st,complexity)){
+    for(const [k,v] of Object.entries(L))if(typeof v==='string')writePart(partId(st,k),bar,v);
+    if(L.roll)hatRolls(bar,L.roll,complexity==='busy');
   }
-  function addFillToBar(bar, style, complexity){
-    // Keep the groove, then create a fill in beat 4 (steps 48-63).
-    ['tomHi','tomMid','tomLow','snare1','snare2','snare3','snare4','snare5'].forEach(id=>{
-      beat.tracks[id][bar]=beat.tracks[id][bar].filter(s=>s<48);
-    });
-    const snare = style==='trap'?'snare4':style==='boombap'?'snare5':style==='rap'?'snare3':style==='pop'?'snare2':'snare1';
-    if(complexity==='simple'){
-      addMany(snare,bar,[48,56]);
-      addMany('tomLow',bar,[52,60]);
-    }else if(complexity==='busy'){
-      addMany(snare,bar,[48,52]);
-      addMany('tomHi',bar,[54,56]);
-      addMany('tomMid',bar,[58,60]);
-      addMany('tomLow',bar,[62]);
-      if(style==='trap') addMany(snare,bar,[61,63]);
-    }else{
-      addMany(snare,bar,[48,52]);
-      addMany('tomHi',bar,[56]);
-      addMany('tomMid',bar,[60]);
-      addMany('tomLow',bar,[62]);
-    }
-    addHit('kick1',bar,0);
+  const LEVEL={simple:0,medium:1,busy:2,s:0,m:1,b:2};
+  function addCrash(st,complexity,bar){
+    if(!st.crash||LEVEL[complexity]<LEVEL[st.crash])return;
+    addHit('crash',bar,0);
+    ['chh','ohh','ride'].forEach(id=>{beat.tracks[id][bar]=beat.tracks[id][bar].filter(s=>s!==0);});
   }
+  // In a fill the hats, ride, snares, toms and claps make way; kicks and hand
+  // percussion keep playing unless the fill has its own.
+  const FILL_KEEPS=new Set(['kick1','kick2','kick3','shaker','tamb','cowbell','conga','crash']);
+  function addFillToBar(bar,st,complexity){
+    const L=(FILLS[st.fill]||FILLS.rock)[complexity==='simple'?'s':complexity==='busy'?'b':'m'],from=L.from??48;
+    const own=new Set(Object.keys(L).filter(k=>k!=='from').map(k=>partId(st,k)));
+    DRUMS.forEach(([id])=>{ if(FILL_KEEPS.has(id)&&!own.has(id))return; beat.tracks[id][bar]=beat.tracks[id][bar].filter(s=>s<from); });
+    for(const [k,v] of Object.entries(L))if(k!=='from')writePart(partId(st,k),bar,v,from);
+  }
+  // The finest grid the hits need (1/16 or 1/32; 64th rolls stay audible at 1/32).
+  function fitResolution(){
+    let res=16;DRUMS.forEach(([id])=>beat.tracks[id].forEach(bar=>{if(bar.some(s=>s%4))res=32;}));
+    beat.resolution=res;
+  }
+  const SWING_LABEL={light:'light swing',shuffle:'shuffle',swing16:'16th swing'};
   function randomizeBeat(){
-    const style=$('crpBeatStyle')?.value||'rap';
-    const complexity=$('crpBeatComplexity')?.value||'medium';
+    const st=chosenStyle(),complexity=$('crpBeatComplexity')?.value||'medium';
     if(!beforeBigChange('Replace this drum region with a random beat?')) return;
+    rememberStyle();
     clearAllBeat();
-    // 32nd display for trap rolls; 16th is clearer for the other genres.
-    beat.resolution = style==='trap' && complexity!=='simple' ? 32 : 16;
-    for(let b=0;b<beat.bars;b++) grooveBar(b,style,complexity);
+    const L=styleLayer(st,complexity);
+    // Two-bar patterns (clave, drill) need two bars to be heard whole.
+    if(beat.bars===1&&Object.values(L).some(v=>typeof v==='string'&&v.includes('|')))beat.bars=2;
+    beat.swing=st.sw||'straight';
+    for(let b=0;b<beat.bars;b++) grooveBar(b,st,complexity,L);
+    addCrash(st,complexity,0);
     // Give multi-bar patterns a musical turnaround without making every bar busy.
-    if(beat.bars>1 && complexity!=='simple') addFillToBar(beat.bars-1,style,complexity);
+    if(beat.bars>1 && complexity!=='simple') addFillToBar(beat.bars-1,st,complexity);
+    fitResolution();
     currentBar=0;
     renderEditor();
     persistBeatIntoProject();
-    status(`${styleLabel(style)} • ${complexity} • ${beat.bars} bar${beat.bars===1?'':'s'} generated`);
+    status(`${st.genre} • ${st.style} • ${complexity} • ${beat.bars} bar${beat.bars===1?'':'s'}${beat.swing!=='straight'?` • ${SWING_LABEL[beat.swing]}`:''} generated`);
   }
   function fillLastBar(){
-    const style=$('crpBeatStyle')?.value||'rap';
-    const complexity=$('crpBeatComplexity')?.value||'medium';
+    const st=chosenStyle(),complexity=$('crpBeatComplexity')?.value||'medium';
     const bar=Math.max(0,beat.bars-1);
     if(!beforeBigChange('Add a fill to the last bar of this drum region?')) return;
     // If the last bar is empty, make a groove first, then add the fill.
     const hasHits=DRUMS.some(([id])=>beat.tracks[id][bar].length);
-    if(!hasHits) grooveBar(bar,style,complexity);
-    addFillToBar(bar,style,complexity);
+    if(!hasHits){ if(!countHits()) beat.swing=st.sw||'straight'; grooveBar(bar,st,complexity); }
+    addFillToBar(bar,st,complexity);
+    if(RES[beat.resolution]>2) fitResolution();
     currentBar=bar;
     renderEditor();
     persistBeatIntoProject();
-    status(`Fill added to Bar ${bar+1}`);
-  }
-  function styleLabel(style){
-    return ({rock:'Rock',pop:'Pop',rap:'Rap',trap:'Trap',boombap:'Boom Bap',gfunk:'G-Funk'})[style]||style;
+    status(`${st.style} fill added to Bar ${bar+1}`);
   }
 
   function getBpm(){ return clamp(+($('bpmInput')?.value||92),40,240); }
@@ -616,6 +762,7 @@
   async function audition(id,gain=.78){ try{await ensureDrums();hit(id,audioCtx.currentTime+.01,gain)}catch(e){console.error(e);status(`Drum error: ${e.message||e}`);} }
   function scheduleCanonicalStep(absStep,time,barIndex,gainScale=1,pattern=beat,queue=null){
     const pat=normalizeBeat(pattern),step=((absStep%64)+64)%64,gain=pat.gain*DRUM_OUTPUT_SCALE*gainScale;let kick=false;
+    time+=swingSteps(pat,step)*stepSeconds()/feelRate(pat);
     DRUMS.forEach(([id])=>{ if(pat.tracks[id][barIndex]?.includes(step)&&playBuffer(id,time,gain,queue)&&KICKS.has(id)&&gain>0) kick=true; });
     if(kick&&queue===mainQueued) reportKick(time);
   }
@@ -629,7 +776,7 @@
       const pat=normalizeBeat(ev?.pattern),offset=Number(ev?.patternOffsetBeats)||0,patternSteps=Math.max(64,Math.max(1,pat.bars)*64),rawStep=Math.round((songBeat-start+offset)*16);
       const gain=pat.gain*DRUM_OUTPUT_SCALE*gainScale,regionId=ev?.id??null;
       for(const [p,frac] of patternStepsIn(rawStep,feelRate(pat))){
-        const localCanonical=((p%patternSteps)+patternSteps)%patternSteps,bar=Math.floor(localCanonical/64),step=localCanonical%64,at=time+frac*stepSeconds();let kick=false;
+        const localCanonical=((p%patternSteps)+patternSteps)%patternSteps,bar=Math.floor(localCanonical/64),step=localCanonical%64,at=time+(frac+swingSteps(pat,step)/feelRate(pat))*stepSeconds();let kick=false;
         DRUMS.forEach(([id])=>{ if(pat.tracks[id][bar]?.includes(step)&&playBuffer(id,at,gain,mainQueued,regionId)&&KICKS.has(id)&&gain>0) kick=true; });
         if(kick) reportKick(at,regionId);
       }
@@ -743,14 +890,19 @@
     getDrumDefs(){
       return DRUMS.map(([id,name])=>({id,name}));
     },
-    generateBeat({style='rap',complexity='medium'}={}){
-      const st=$('crpBeatStyle'),cx=$('crpBeatComplexity');if(st&&[...st.options].some(o=>o.value===style))st.value=style;if(cx&&[...cx.options].some(o=>o.value===complexity))cx.value=complexity;
+    // style: 'Genre|Style' (as in Scale Rider), or genre + style, or an older one-word style.
+    generateBeat({style='rap',genre=null,complexity='medium'}={}){
+      setStyleChoice(genre?styleEntry(genre,style):resolveStyle(style));const cx=$('crpBeatComplexity');if(cx&&[...cx.options].some(o=>o.value===complexity))cx.value=complexity;
       $('crpRandomizeBeat')?.click();return JSON.parse(JSON.stringify(normalizeBeat(beat)));
     },
-    fillLastBar({style='rap',complexity='medium'}={}){
-      const st=$('crpBeatStyle'),cx=$('crpBeatComplexity');if(st&&[...st.options].some(o=>o.value===style))st.value=style;if(cx&&[...cx.options].some(o=>o.value===complexity))cx.value=complexity;
+    fillLastBar({style='rap',genre=null,complexity='medium'}={}){
+      setStyleChoice(genre?styleEntry(genre,style):resolveStyle(style));const cx=$('crpBeatComplexity');if(cx&&[...cx.options].some(o=>o.value===complexity))cx.value=complexity;
       $('crpFillLastBar')?.click();return JSON.parse(JSON.stringify(normalizeBeat(beat)));
     },
+    // {genre: [style, ...]}: the generator's genres and styles.
+    getStyles(){ return Object.fromEntries(Object.entries(BEAT_STYLES).map(([g,G])=>[g,Object.keys(G.styles)])); },
+    getStyleChoice(){ return {genre:$('crpBeatGenre')?.value||null,style:$('crpBeatStyle')?.value||null}; },
+    swingOffsetSteps(pattern,step){ return swingSteps(normalizeBeat(pattern),step); },
     setBeat(next,{persist=true}={}){
       beat=normalizeBeat(next);
       currentBar=clamp(currentBar,0,beat.bars-1);

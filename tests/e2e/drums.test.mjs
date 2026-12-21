@@ -280,6 +280,109 @@ async function chordRiderPlayDrums(page) {
   assert.ok(!(await hits(page)).some(h => h.id !== 'note' && h.when > stoppedAt + 0.05), 'no drums after Stop');
 }
 
+// Swing: the off-beats play late, the grid stays straight. At 120 BPM (0.5 s a beat) a closed hat on
+// every 8th and a ride on every 16th: shuffle puts the off-beat 8th on the last triplet (+1/3 s) and the
+// 16ths 1-e-& on triplets; 16th swing pushes the off-beat 16ths. Also: the new cymbals (ride, ride bell,
+// crash) play, and Track Master's region (Chord Rider Play) and the Studio MIDI follow the swing.
+async function drumSwing(page) {
+  await page.evaluate(() => {
+    const box = document.getElementById('bpmInput'); box.value = '120'; box.dispatchEvent(new Event('input', { bubbles: true })); box.dispatchEvent(new Event('change', { bubbles: true }));
+    document.getElementById('loopToggle').checked = true;
+    const snap = window.CRPCore.snapshot(); snap.rows = [['C', 'F', 'G', 'C'].map(value => ({ type: 'chord', value, durationBeats: 4 }))];
+    window.CRPCore.apply(snap); window.CRPParts.syncActiveChord();
+    const beat = window.CRPBeatMaker.getBeat(); beat.enabled = true; beat.bars = 1; beat.feel = 'normal';
+    for (const id of Object.keys(beat.tracks)) beat.tracks[id] = beat.tracks[id].map(() => []);
+    beat.tracks.kick1[0] = [0, 16, 32, 48]; beat.tracks.chh[0] = [0, 8, 16, 24, 32, 40, 48, 56];
+    beat.tracks.ride[0] = [0, 4, 8]; beat.tracks.rideBell[0] = [16]; beat.tracks.crash[0] = [32];
+    window.CRPBeatMaker.setBeat(beat, { persist: true });
+  });
+  const check = async (swing, hatOff, rideOffs) => {
+    await tap(page, '#crpBeatBtn'); await page.waitForSelector('#crpBeatModal.open');
+    await page.selectOption('#crpSwing', swing);
+    await tap(page, '#crpBeatSave');
+    await page.waitForFunction(() => !document.getElementById('crpBeatModal').classList.contains('open'));
+    assert.equal(await page.evaluate(() => window.CRPBeatMaker.getBeat().swing), swing, 'the swing is saved with the beat');
+    await page.evaluate(() => { window.__hits.length = 0; });
+    await tap(page, '#playAllBtn');
+    await page.waitForFunction(() => window.CRPParts.getPlaybackTiming().ready);
+    await page.waitForTimeout(2900);
+    await tap(page, '#playAllBtn'); await page.waitForTimeout(300);
+    const all = (await hits(page)).filter(h => h.id !== 'note').sort((a, b) => a.when - b.when);
+    const at = id => all.filter(h => h.id === id).map(h => h.when);
+    const k0 = at('kick-1')[0];
+    assert.ok(k0 != null, `${swing}: a kick`);
+    const rel = id => at(id).map(t => +(t - k0).toFixed(3)).filter(x => x > -1e-3 && x < 2 - 1e-3);
+    assert.deepEqual(rel('closed-hat'), [0, 1, 2, 3].flatMap(b => [b * .5, b * .5 + hatOff]).map(x => +x.toFixed(3)), `${swing}: the 8th-note hats`);
+    assert.deepEqual(rel('ride'), rideOffs.map(x => +x.toFixed(3)), `${swing}: the ride 16ths`);
+    assert.deepEqual(rel('ride-bell'), [.5], `${swing}: the ride bell on 2`);
+    assert.deepEqual(rel('crash'), [1], `${swing}: the crash on 3`);
+  };
+  await check('shuffle', 1 / 3, [0, 1 / 6, 1 / 3]);
+  await check('swing16', .25, [0, .58 * .25, .25]);
+  await check('light', .3, [0, .15, .3]);
+  await check('straight', .25, [0, .125, .25]);
+  // The Studio MIDI follows the swing: the off-beat hat 2/3 of a beat in (320 of 480 ticks).
+  const ticks = await page.evaluate(() => {
+    const b = window.CRPBeatMaker.getBeat(); b.swing = 'shuffle'; window.CRPBeatMaker.setBeat(b, { persist: true });
+    return window.CRPBeatMaker.swingOffsetSteps(b, 8);
+  });
+  assert.ok(Math.abs(ticks - 8 / 3) < 1e-9, `shuffle pushes the off-beat 8th by 8/3 64ths (got ${ticks})`);
+}
+
+// The Beat Generator offers Scale Rider's genres and styles, starts on the style last
+// picked in Scale Rider, and every style at every complexity makes a beat.
+async function beatGeneratorGenres(page) {
+  const lists = await page.evaluate(() => ({ sr: window.ScaleRider.genres(), bm: window.CRPBeatMaker.getStyles() }));
+  const sorted = o => Object.fromEntries(Object.keys(o).sort().map(g => [g, [...o[g]].sort()]));
+  assert.deepEqual(sorted(lists.bm), sorted(lists.sr), 'the same genres and styles as Scale Rider');
+  // Pick Jazz • Bossa Nova in Scale Rider, then open the Beat Maker.
+  await tap(page, '#scaleRiderBtn');
+  await tap(page, '.sr-choice[data-g="Jazz"]');
+  await tap(page, '.sr-choice[data-s="Bossa Nova"]');
+  await page.waitForSelector('.sr-prog-list');
+  await page.evaluate(() => document.querySelectorAll('.sr-layer').forEach(l => l.remove()));
+  await tap(page, '#crpBeatBtn'); await page.waitForSelector('#crpBeatModal.open');
+  assert.deepEqual(await page.evaluate(() => [document.getElementById('crpBeatGenre').value, document.getElementById('crpBeatStyle').value]), ['Jazz', 'Bossa Nova'], 'starts on the Scale Rider style');
+  const genres = await page.$$eval('#crpBeatGenre option', os => os.map(o => o.value));
+  assert.deepEqual(genres, Object.keys(lists.sr).sort(), 'the genre list');
+  // Change genre/style in the Beat Maker: Blues • 12-Bar, Busy. Randomize: a shuffle beat.
+  await page.selectOption('#crpBeatGenre', 'Blues');
+  assert.deepEqual(await page.$$eval('#crpBeatStyle option', os => os.map(o => o.value)), [...lists.sr.Blues].sort(), 'the Blues styles');
+  await page.selectOption('#crpBeatStyle', '12-Bar');
+  await page.selectOption('#crpBeatComplexity', 'busy');
+  await tap(page, '#crpRandomizeBeat');
+  assert.equal(await page.$eval('#crpSwing', e => e.value), 'shuffle', 'a blues shuffle swings');
+  assert.match(await page.$eval('#crpBeatStatus', e => e.textContent), /Blues • 12-Bar • busy/);
+  await tap(page, '#crpBeatSave');
+  // Reopened, it stays on the Beat Maker's own choice (newer than Scale Rider's).
+  await tap(page, '#crpBeatBtn'); await page.waitForSelector('#crpBeatModal.open');
+  assert.deepEqual(await page.evaluate(() => [document.getElementById('crpBeatGenre').value, document.getElementById('crpBeatStyle').value]), ['Blues', '12-Bar']);
+  await tap(page, '#crpBeatSave');
+  // Every style, every complexity: hits; patterns with a two-bar clave get two bars; signature parts.
+  const r = await page.evaluate(() => {
+    const bm = window.CRPBeatMaker, st = bm.getStyles(), out = { empty: [], beats: {} };
+    for (const g of Object.keys(st)) for (const s of st[g]) for (const cx of ['simple', 'medium', 'busy']) {
+      const b = bm.generateBeat({ genre: g, style: s, complexity: cx }); let n = 0;
+      for (const id in b.tracks) for (let i = 0; i < b.bars; i++) n += b.tracks[id][i].length;
+      if (!n) out.empty.push(`${g}|${s}|${cx}`);
+      if (cx === 'simple') out.beats[`${g}|${s}`] = { swing: b.swing, bars: b.bars, t: Object.fromEntries(Object.entries(b.tracks).map(([id, bars]) => [id, bars[0]])) };
+    }
+    out.legacy = (bm.generateBeat({ style: 'trap', complexity: 'medium' }), bm.getStyleChoice());
+    return out;
+  });
+  assert.deepEqual(r.empty, [], 'every style makes a beat');
+  assert.deepEqual(r.legacy, { genre: 'Rap', style: 'Trap' }, 'the older one-word styles still work');
+  const b = r.beats;
+  assert.deepEqual(b['Reggae|Roots'].t.kick1, [32], 'one drop: the kick on 3 only');
+  assert.deepEqual(b['EDM|House'].t.kick2, [0, 16, 32, 48], 'house: four on the floor');
+  assert.deepEqual(b['Latin|Reggaeton'].t.snare3, [12, 24, 44, 56], 'reggaeton: the dembow');
+  assert.deepEqual(b['Jazz|Standards'].t.ride, [0, 16, 24, 32, 48, 56], 'jazz: the ride pattern');
+  assert.equal(b['Jazz|Standards'].swing, 'shuffle');
+  assert.equal(b['Jazz|Bossa Nova'].swing, 'straight');
+  assert.equal(b['Latin|Salsa'].bars, 2, 'salsa: two bars for the clave');
+  assert.equal(b['Rap|Boom Bap'].swing, 'swing16');
+}
+
 // Feel: half time plays the pattern at half speed, double time at twice. Pattern: kick on 1, snare on 2
 // and 4. At 120 BPM a normal pattern bar is 2 s; half time 4 s (snare on song beats 3 and 7), double 1 s.
 // Chosen in the editor; heard in Chord Rider's Play and in Track Master (the drum region follows).
@@ -403,6 +506,10 @@ try {
   await test('desktop: Feel plays the pattern at half time and double time (chosen in the drum editor)', () => withPage(DESKTOP, drumFeel, { path: '/' }));
   await test('phone: Feel plays the pattern at half time and double time (chosen in the drum editor)', () => withPage(PHONE, drumFeel, { path: '/' }));
   await test('phone: Chord Rider Play plays the drums on the beat and Stop stops them', () => withPage(PHONE, chordRiderPlayDrums, { path: '/' }));
+  await test('desktop: Swing plays the off-beats late (shuffle, 16th, light); ride, ride bell and crash play', () => withPage(DESKTOP, drumSwing, { path: '/' }));
+  await test('phone: Swing plays the off-beats late (shuffle, 16th, light); ride, ride bell and crash play', () => withPage(PHONE, drumSwing, { path: '/' }));
+  await test('phone: the Beat Generator has Scale Rider\'s genres and styles and starts on the last one picked there', () => withPage(PHONE, beatGeneratorGenres, { path: '/' }));
+  await test('desktop: the Beat Generator has Scale Rider\'s genres and styles and starts on the last one picked there', () => withPage(DESKTOP, beatGeneratorGenres, { path: '/' }));
 } finally { await browser.close(); }
 console.log(`\n${passes} passed, ${failures} failed`);
 process.exit(failures ? 1 : 0);

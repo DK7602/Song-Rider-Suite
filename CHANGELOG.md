@@ -53,6 +53,22 @@
 - The sounds are served by the app itself and kept on the device after first use, so they load faster
   and work offline. The old General MIDI sounds remain as an automatic backup.
 
+### Beat Maker: every Scale Rider genre, real cymbals and swing
+- **The Beat Generator has Scale Rider's genres and styles**: 18 genres, 103 styles (was Rock, Pop, Rap,
+  Trap, Boom Bap, G-Funk). Each style has its own groove at Simple, Medium and Busy, its own fill and
+  swing: jazz ride and hat on 2 and 4 with a triplet shuffle, reggae one drop, reggaeton dembow, house
+  and disco four on the floor, bossa nova rim, son clave for salsa (two bars), the African bell, Arabic
+  maqsum/baladi/saidi, taiko and Chinese percussion, classical timpani, trap and drill hats, gospel
+  chops, Motown snare on every beat, metal double kick and gallops, and more.
+- **It starts on the style last picked in Scale Rider** (until you pick another in the Beat Maker).
+- **Ride, Ride Bell and Crash**: three new drum rows, real studio recordings of a jazz kit (Virtuosity
+  Drums by Versilian Studios, CC0; see Sound credits). They play everywhere and export to WAV and MIDI
+  (General MIDI notes 51, 53 and 49).
+- **Swing** next to Feel: Straight, Light swing, Shuffle (triplet) or 16th swing. The off-beats play
+  late while the grid stays straight; heard in Chord Rider, Baby DAW, Track Master, the WAV export,
+  Studio MIDI and Drag to DAW MIDI.
+- Older songs and the one-word styles (rock, rap, trap, …) keep working.
+
 ### Track Master: Move Track, Drag to DAW and steadier scrolling
 - **What you see is what you hear on a chord track.** A chord hidden under another clip (tucked completely
   underneath, or with its end dragged under the next chord) kept playing along, and *Chords Used* showed both.
