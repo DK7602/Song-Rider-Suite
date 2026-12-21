@@ -372,7 +372,11 @@
     chordItemsFor(oldData).forEach((it,index)=>{if(it.card?.voxId)prior.set(String(it.card.voxId),{start:it.startBeat,end:it.startBeat+it.dur,placed:hasTrackMasterStart(it.card),index});});
     const cards=(next.rows||[]).flat().filter(c=>c&&typeof c==='object'),old=c=>c.voxId?prior.get(String(c.voxId)):null;
     const restored=new Set();
-    for(const card of cards){const o=old(card);if(o?.placed&&!hasTrackMasterStart(card)){card.voxStartBeat=o.start;restored.add(card);}}
+    // v3.4.75 — cards CRP left placed are candidates too: a chord added or lengthened in CRP pushes the
+    // placed chords it now runs into along (they follow it), instead of sliding in underneath them.
+    // A start the part had already let go of (it follows the chord before it now) is a stale copy in
+    // CRP's editor state; CRP itself never places cards, so it is dropped rather than brought back.
+    for(const card of cards){const o=old(card);if(o?.placed){if(!hasTrackMasterStart(card))card.voxStartBeat=o.start;restored.add(card);}else if(o&&hasTrackMasterStart(card))delete card.voxStartBeat;}
     if(!restored.size)return;
     const kept=cardsKeepingOrder(cards.filter(c=>old(c)),c=>old(c).index);
     for(const card of restored)if(!kept.has(card)){delete card.voxStartBeat;restored.delete(card);}
@@ -3898,15 +3902,35 @@
     return out;
   }
   function removeChordCardFromPart(part,card){
-    if(!part?.data?.rows)return false;const id=String(card?.voxId||'');
+    if(!part?.data?.rows)return false;pinChordTrack(part);const id=String(card?.voxId||'');
     for(const row of part.data.rows){let i=row.indexOf(card);if(i<0&&id)i=row.findIndex(c=>String(c?.voxId||'')===id);if(i>=0){row.splice(i,1);return true;}}
     return false;
   }
+  // v3.4.75 — Track Master clips have a time; CRP lines are an ordered list. Before a Track Master edit
+  // every card of the track is pinned to where it sits now, so moving, trimming, removing or adding one
+  // clip never shifts the unpinned (sequential) cards after it. Pinning changes no sound.
+  function pinChordTrack(part){
+    if(!part?.data?.rows)return;
+    for(const it of chordItemsFor(part.data))if(!hasTrackMasterStart(it.card))it.card.voxStartBeat=Math.round(it.startBeat*1000)/1000;
+  }
+  // A placed card belongs in the CRP line whose time it is in: the last line (with cards) that starts at
+  // or before it, just before that line's first card that starts later. Before v3.4.75 a moved clip kept
+  // its old line and a pasted one could land in Line 1, so Line 1 filled up with chords from all over
+  // the song, mostly tucked under other clips (and silent).
+  function fileChordCardByTime(part,card,beat){
+    const rows=part.data.rows;for(const row of rows){const i=row.indexOf(card);if(i>=0)row.splice(i,1);}
+    const items=chordItemsFor(part.data),lineStart=new Map();for(const it of items)if(!lineStart.has(it.rowIndex))lineStart.set(it.rowIndex,it.startBeat);
+    let ri=-1;for(const [r,st] of lineStart)if(st<=beat+1e-6&&r>ri)ri=r;
+    if(ri<0)ri=lineStart.size?Math.min(...lineStart.keys()):0;
+    const row=rows[ri];let at=row.length;
+    for(const it of items)if(it.rowIndex===ri&&it.startBeat>beat+1e-6){at=it.cardIndex;break;}
+    row.splice(at,0,card);
+  }
   function insertChordCardIntoPart(part,card,targetBeat){
     if(!part||!card)return null;part.data=part.data||core.snapshot();if(!Array.isArray(part.data.rows)||!part.data.rows.length)part.data.rows=[[]];
+    pinChordTrack(part);
     const beat=Math.max(0,Math.round((Number(targetBeat)||0)*1000)/1000);card.voxStartBeat=beat;card.voxDurationBeats=Math.max(.03,Number(card.voxDurationBeats)||Number(card.durationBeats)||core.cardDurationBeats?.(card,part.data?.beats||core.beats)||core.beats);card.durationBeats=card.voxDurationBeats;
-    const items=chordFlatItems(part);let idx=items.length;for(let i=0;i<items.length;i++){if(beat<items[i].startBeat){idx=i;break;}}
-    let remaining=idx,done=false;for(const row of part.data.rows){if(remaining<=row.length){row.splice(remaining,0,card);done=true;break;}remaining-=row.length;}if(!done)part.data.rows.at(-1).push(card);return card;
+    fileChordCardByTime(part,card,beat);return card;
   }
   function instrumentPartsForKind(kind){return parts.filter(p=>p.type===(kind==='chord'?'chord':'lead'));}
   function focusedInstrumentPart(kind){
@@ -4216,7 +4240,7 @@
   // right past the end grows the timeline so an event can be dragged beyond the song. onScroll()
   // re-applies the drag at the finger's last position once the view has moved under it.
   function voxDragEdgeScroll(onScroll){
-    const sc=$('voxTimelineScroller');let raf=0,x=0,y=0,last=0,live=false;
+    const sc=$('voxTimelineScroller');let raf=0,x=0,y=0,last=0,live=false,inZone=0;
     const tick=ts=>{
       if(!live||!sc){raf=0;return;}
       const r=sc.getBoundingClientRect(),left=r.left+voxLabelWidth(),top=r.top+($('voxRuler')?.offsetHeight||46),zx=Math.max(36,Math.min(64,r.width*.1)),zy=30;
@@ -4224,7 +4248,10 @@
       let vx=0,vy=0;
       if(x>r.right-zx)vx=depth(x-(r.right-zx),zx);else if(x<left+zx)vx=-depth(left+zx-x,zx);
       if(y>r.bottom-zy)vy=depth(y-(r.bottom-zy),zy);else if(y<top+zy)vy=-depth(top+zy-y,zy);
-      if(!vx&&!vy){raf=0;last=0;return;}
+      if(!vx&&!vy){raf=0;last=0;inZone=0;return;}
+      // Scrolling starts once the finger has rested near the edge for a moment, so a trim or move that
+      // just ends close to the edge is not carried further.
+      if(!inZone)inZone=ts;if(ts-inZone<300){last=0;raf=requestAnimationFrame(tick);return;}
       const dt=last?Math.min(48,Math.max(4,ts-last)):16;last=ts;
       const step=v=>Math.sign(v)*(80+460*v*v)*dt/1000;
       if(vx>0&&sc.scrollLeft+sc.clientWidth>=sc.scrollWidth-voxPpb()*2){const inner=$('voxTimelineInner'),beats=(parseFloat(inner?.style.width)||sc.scrollWidth)/voxPpb();ensureVoxTimelineVisualBeats(Math.ceil(beats)+8);}
@@ -4257,7 +4284,7 @@
     let lastMove=null;const edge=voxDragEdgeScroll(()=>{if(lastMove)move(lastMove);});let scroll0=edge.scrollLeft;
     let dragX=downX,dragY=downY,moved=false,targetInstrumentPart=sel.part,cleaned=false,mutationStarted=false,armed=!holdToMove,holdTimer=0,holdCanceled=false,moving=[],starts=new Map();
     const captureEl=e.currentTarget||el;
-    const startMutation=()=>{if(mutationStarted)return;mutationStarted=true;disableVoxAutoScroll();voxCheckpoint();};
+    const startMutation=()=>{if(mutationStarted)return;mutationStarted=true;disableVoxAutoScroll();voxCheckpoint();for(const x of [sel,...voxInstrumentSelectionList()])if(x?.kind==='chord'&&x.part)pinChordTrack(x.part);};
     const refreshMoving=()=>{moving=(mode==='move'?voxInstrumentSelectionList():[sel]).map(resolveVoxInstrumentSelection).filter(Boolean);if(!moving.length)moving=[resolveVoxInstrumentSelection(sel)||sel];starts=new Map(moving.map(x=>[String(x.key),Number(x.startBeat)||0]));};
     const blockTouchScroll=te=>{if(armed&&holdToMove&&te.cancelable)te.preventDefault();};
     const armTouchMove=()=>{
@@ -4323,7 +4350,7 @@
       el.classList.remove('is-dragging','is-trimming','is-longpress-grabbed');document.querySelectorAll('.vox-instrument-track.is-target').forEach(r=>r.classList.remove('is-target'));
     };
     const finishMove=()=>{
-      const movedSelections=[];
+      const movedSelections=[],refile=[];
       if(mode==='move')for(const raw of moving){
         const item=resolveVoxInstrumentSelection(raw)||raw,targetBeat=Number(raw.__voxPreviewBeat);delete raw.__voxPreviewBeat;if(!Number.isFinite(targetBeat))continue;
         if(item.kind==='lead'&&item.part&&item.event){
@@ -4346,11 +4373,14 @@
             const clip={kind:'chord',sourcePartId:src.id,card:clone(card)},made=pasteOneInstrumentClip(clip,targetBeat,dst);if(made){removeInstrumentSelectionNoCheckpoint([item]);movedSelections.push(made);voxInstrumentTrackFocus={kind:'lead',name:dst.name,key:`part:${dst.id}`,explicitTarget:true};}
           }else{
             if(dst!==src){removeChordCardFromPart(src,card);card.voxId=uid();insertChordCardIntoPart(dst,card,targetBeat);voxInstrumentTrackFocus={kind:'chord',name:dst.name,key:`part:${dst.id}`,explicitTarget:true};}
-            else{card.voxStartBeat=targetBeat;if(!Number.isFinite(Number(card.voxDurationBeats)))card.voxDurationBeats=Math.max(.001,Number(item.dur)||chordEventDurationBeats(src,card));card.durationBeats=card.voxDurationBeats;}
+            else{card.voxStartBeat=targetBeat;if(!Number.isFinite(Number(card.voxDurationBeats)))card.voxDurationBeats=Math.max(.001,Number(item.dur)||chordEventDurationBeats(src,card));card.durationBeats=card.voxDurationBeats;refile.push({part:src,card,beat:targetBeat});}
             movedSelections.push({kind:'chord',key:`chord:${dst.id}:${card.voxId}`,part:dst,card,startBeat:targetBeat,dur:chordEventDurationBeats(dst,card)});
           }
         }else if(item.kind==='drum'&&item.event){item.event.startBeat=targetBeat;movedSelections.push({kind:'drum',key:`drum:${item.event.id}`,event:item.event,startBeat:targetBeat,dur:item.event.durationBeats,name:'Drums'});voxInstrumentTrackFocus={kind:'drum',name:'Drums',key:'drum-map',explicitTarget:true};}
       }
+      // File moved chords into the CRP line of their new time once every moved clip has its new start.
+      refile.sort((x,y)=>x.beat-y.beat).forEach(r=>fileChordCardByTime(r.part,r.card,r.beat));
+      if(mode==='trim-left'&&sel.kind==='chord'&&sel.part&&sel.card&&hasTrackMasterStart(sel.card))fileChordCardByTime(sel.part,sel.card,Number(sel.card.voxStartBeat));
       if(mode==='move'&&movedSelections.length){voxInstrumentSelections=movedSelections;voxInstrumentSelection=movedSelections[0]||null;}
       const loaded=loadedChord();if(loaded)core.apply(loaded.data);
       persistVoxEdits();renderParts();renderVoxBox();voxStatus(mode==='move'?(moving.length>1?`${moving.length} instrument events moved.`:'Instrument event moved.'):'Instrument event resized.');
@@ -4563,7 +4593,7 @@
       if(s.kind==='drum'&&s.event){drumArrangementInitialized=true;drumEvents=drumEvents.filter(e=>String(e.id)!==String(s.event.id));}
       else if(s.kind==='lead'&&s.part){const id=String(s.event?.voxId||'');s.part.events=(s.part.events||[]).filter(x=>x!==s.event&&(id?String(x.voxId||'')!==id:true));}
       else if(s.kind==='chord'&&s.part){
-        const id=String(s.card?.voxId||'');let removed=false;
+        pinChordTrack(s.part);const id=String(s.card?.voxId||'');let removed=false;
         for(const row of s.part.data?.rows||[]){let i=row.indexOf(s.card);if(i<0&&id)i=row.findIndex(c=>String(c?.voxId||'')===id);if(i>=0){row.splice(i,1);removed=true;break;}}
         if(removed&&String(s.part.id)===String(loadedChordPartId))core.apply(s.part.data);
       }

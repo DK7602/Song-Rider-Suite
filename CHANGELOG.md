@@ -53,11 +53,24 @@
 - The sounds are served by the app itself and kept on the device after first use, so they load faster
   and work offline. The old General MIDI sounds remain as an automatic backup.
 
+### Chord lines stay in step with Track Master
+- **A chord moved in Track Master now moves to the Chord Rider line of its new time.** Before, it
+  stayed listed in its old line (often Line 1) even when it sat under other chords later in the
+  song, where it was silent. Pasted, dropped and duplicated chords are filed by time the same way
+  (before, they could also end up in Line 1).
+- **Moving, trimming or deleting one chord in Track Master no longer shifts the chords after it.**
+- **A chord added or lengthened in Chord Rider pushes the later chords along** in a song arranged
+  in Track Master, instead of sliding in underneath the next line's first chord (silent).
+- Songs already affected keep their chords where they are: drag the top clip aside in Track Master
+  to find a hidden chord, then delete it or move it (it then joins the right line).
+
 ### Track Master: drag to the edge to scroll
 - **Moving or trimming an event at the edge of the screen scrolls the timeline that way**: right or
   left along the song, up or down through the tracks, faster the nearer your finger is to the edge.
   Past the end of the song the timeline grows, so an event can go anywhere. Works for chord, lead,
   drum and vocal events, on phones (hold, then drag) and with a mouse.
+- Scrolling starts after the event has rested near the edge for a moment (v3.4.75), so a trim that
+  just ends close to the edge is not stretched further.
 - An edit no longer drops the view back to the top track when the tracks are taller than the screen.
 
 ### Beat Maker: every Scale Rider genre, real cymbals and swing

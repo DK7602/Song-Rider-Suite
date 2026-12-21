@@ -95,6 +95,30 @@ for (const dev of which) {
     const after = await h.chordCards();
     return { ok: JSON.stringify(after) !== JSON.stringify(before), note: `${JSON.stringify(before.map(c => c.start))} -> ${JSON.stringify(after.map(c => c.start))}` };
   });
+  await run('a chord moved onto another line lands in that CRP line, nothing after it shifts; a chord added in CRP pushes later chords along', async (h, page) => {
+    // Three CRP lines of four 4-beat chords, laid out one after another (no Track Master starts yet).
+    await page.evaluate(() => {
+      const s = window.CRPCore.snapshot(); let n = 0;
+      s.rows = [['Fm9', 'Bb13', 'Ebmaj9', 'Cm9'], ['Ebmaj9', 'Cm9', 'Fm9', 'Bb13'], ['Fm9', 'Bb13', 'Ebmaj9', 'Cm9']].map(r => r.map(v => ({ type: 'chord', value: v, durationBeats: 4, voxId: `k${n++}` })));
+      const p = window.CRPParts.capture(); p.items.find(x => x.type === 'chord').data = s; window.CRPParts.loadProject({ parts: p });
+    });
+    await page.waitForTimeout(300); await page.evaluate(() => window.CRPParts.openTrackMaster()); await page.waitForTimeout(500);
+    const lines = () => page.evaluate(() => { const p = window.CRPParts.capture().items.find(x => x.type === 'chord'); let at = 0; return p.data.rows.map(r => r.map(c => { const st = c.voxStartBeat != null && isFinite(+c.voxStartBeat) ? +c.voxStartBeat : at; at = Math.max(at, st + (+c.voxDurationBeats || +c.durationBeats || 4)); return { v: c.value, id: c.voxId, st: Math.round(st * 100) / 100 }; })); });
+    await page.evaluate(() => { document.getElementById('voxTimelineScroller').scrollLeft = 0; });
+    const clip = page.locator('.vox-chord-event').nth(3); await clip.scrollIntoViewIfNeeded(); const bx = await clip.boundingBox(), b2 = await page.locator('.vox-chord-event').nth(2).boundingBox(), ppb = (bx.x - b2.x) / 4, y = bx.y + bx.height / 2;
+    // Line 1's Cm9 (beat 12) dragged about 8 beats later, onto Line 2's chords (beats 16-32).
+    await h.drag(bx.x + bx.width / 2, y, bx.x + bx.width / 2 + 8 * ppb, y, h.touch ? 550 : 0);
+    const a = await lines(), moved = a.flat().find(c => c.id === 'k3'), rowOf = id => a.findIndex(r => r.some(c => c.id === id));
+    const others = a.flat().filter(c => c.id !== 'k3').map(c => `${c.id}@${c.st}`).join(' '), want = Array.from({ length: 12 }, (_, i) => i).filter(i => i !== 3).map(i => `k${i}@${i * 4}`).join(' ');
+    const movedOk = moved && moved.st >= 17 && moved.st < 31 && rowOf('k3') === 1 && a[0].length === 3 && a[1].every((c, i) => !i || a[1][i - 1].st <= c.st);
+    // Back in CRP: add an 8-beat Gm7 to the end of Line 1 (beats 12-20). Line 2 moves along instead of covering it.
+    await h.tap('#voxBoxCloseBtn'); await page.waitForTimeout(300);
+    await page.evaluate(() => { const s = window.CRPCore.snapshot(); s.rows[0].push({ type: 'chord', value: 'Gm7', durationBeats: 8 }); window.CRPCore.apply(s); window.CRPParts.syncCoreLive(); });
+    await page.waitForTimeout(200);
+    const b = await lines(), g = b[0].find(c => c.v === 'Gm7'), firstL2 = b[1][0];
+    const pushOk = g && g.st === 12 && firstL2 && firstL2.st >= 20 && b.flat().every(c => c === g || !(c.st < 20 && c.st + 4 > 12) || c.st < 12);
+    return { ok: movedOk && others === want && pushOk, note: `moved ${JSON.stringify(moved)} line ${rowOf('k3') + 1}; others shifted: ${others !== want}; Gm7@${g?.st}, Line 2 starts ${firstL2?.v}@${firstL2?.st}` };
+  });
   await run('dragging a clip to the edge of the screen scrolls the timeline that way (right, then back left)', async (h, page) => {
     const view = () => page.evaluate(() => { const sc = document.getElementById('voxTimelineScroller'), r = sc.getBoundingClientRect(); return { left: sc.scrollLeft, top: sc.scrollTop, right: r.right, labelRight: document.querySelector('.vox-track-label').getBoundingClientRect().right, start: window.CRPParts.capture().drumEvents[0].startBeat }; });
     await page.evaluate(() => { document.getElementById('voxTimelineScroller').scrollLeft = 0; });
@@ -113,6 +137,9 @@ for (const dev of which) {
     return { ok: right && left, note: `start ${v0.start} -> ${v1.start} -> ${v2.start}; scrollLeft ${v0.left} -> ${v1.left} -> ${v2.left}; scrollTop ${v0.top} -> ${v1.top} -> ${v2.top}; visible ${visibleBeats.toFixed(1)} beats` };
   });
   await run('resize a chord clip by dragging its right edge', async (h, page) => {
+    // Bring the clip to the middle of the screen: a drag past the screen edge scrolls the timeline on.
+    await page.evaluate(() => { const sc = document.getElementById('voxTimelineScroller'), c = document.querySelectorAll('.vox-chord-event')[3].getBoundingClientRect(), r = sc.getBoundingClientRect(); sc.scrollLeft += c.left - (r.left + r.width * .3); });
+    await page.waitForTimeout(200);
     await h.tap(h.clip('chord', 3));
     const handle = h.clip('chord', 3).locator('.vox-inst-handle').last(); const hb = await handle.boundingBox(); const ppb = (await h.clip('chord', 0).boundingBox()).width / 4;
     if (!hb) return { ok: false, note: 'no resize handle on the selected clip' };
