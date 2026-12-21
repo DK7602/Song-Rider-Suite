@@ -53,6 +53,13 @@
 - The sounds are served by the app itself and kept on the device after first use, so they load faster
   and work offline. The old General MIDI sounds remain as an automatic backup.
 
+### Track Master: drag to the edge to scroll
+- **Moving or trimming an event at the edge of the screen scrolls the timeline that way**: right or
+  left along the song, up or down through the tracks, faster the nearer your finger is to the edge.
+  Past the end of the song the timeline grows, so an event can go anywhere. Works for chord, lead,
+  drum and vocal events, on phones (hold, then drag) and with a mouse.
+- An edit no longer drops the view back to the top track when the tracks are taller than the screen.
+
 ### Beat Maker: every Scale Rider genre, real cymbals and swing
 - **The Beat Generator has Scale Rider's genres and styles**: 18 genres, 103 styles (was Rock, Pop, Rap,
   Trap, Boom Bap, G-Funk). Each style has its own groove at Simple, Medium and Busy, its own fill and

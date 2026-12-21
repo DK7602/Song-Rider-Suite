@@ -4211,6 +4211,35 @@
     }
     renderVoxDrumMap(tracks,width,ppb,clickBeat);
   }
+  // Dragging an event (move or trim) near an edge of the timeline scrolls it that way, faster the
+  // nearer the finger is to the edge: left/right along the song, up/down through the tracks. Going
+  // right past the end grows the timeline so an event can be dragged beyond the song. onScroll()
+  // re-applies the drag at the finger's last position once the view has moved under it.
+  function voxDragEdgeScroll(onScroll){
+    const sc=$('voxTimelineScroller');let raf=0,x=0,y=0,last=0,live=false;
+    const tick=ts=>{
+      if(!live||!sc){raf=0;return;}
+      const r=sc.getBoundingClientRect(),left=r.left+voxLabelWidth(),top=r.top+($('voxRuler')?.offsetHeight||46),zx=Math.max(36,Math.min(64,r.width*.1)),zy=30;
+      const depth=(d,z)=>Math.min(1,Math.max(0,d/z));
+      let vx=0,vy=0;
+      if(x>r.right-zx)vx=depth(x-(r.right-zx),zx);else if(x<left+zx)vx=-depth(left+zx-x,zx);
+      if(y>r.bottom-zy)vy=depth(y-(r.bottom-zy),zy);else if(y<top+zy)vy=-depth(top+zy-y,zy);
+      if(!vx&&!vy){raf=0;last=0;return;}
+      const dt=last?Math.min(48,Math.max(4,ts-last)):16;last=ts;
+      const step=v=>Math.sign(v)*(80+460*v*v)*dt/1000;
+      if(vx>0&&sc.scrollLeft+sc.clientWidth>=sc.scrollWidth-voxPpb()*2){const inner=$('voxTimelineInner'),beats=(parseFloat(inner?.style.width)||sc.scrollWidth)/voxPpb();ensureVoxTimelineVisualBeats(Math.ceil(beats)+8);}
+      const bx=sc.scrollLeft,by=sc.scrollTop;
+      if(vx)sc.scrollLeft=Math.max(0,Math.min(sc.scrollWidth-sc.clientWidth,bx+step(vx)));
+      if(vy)sc.scrollTop=Math.max(0,Math.min(sc.scrollHeight-sc.clientHeight,by+step(vy)));
+      if(sc.scrollLeft!==bx||sc.scrollTop!==by)onScroll();
+      raf=requestAnimationFrame(tick);
+    };
+    return {
+      get scrollLeft(){return sc?.scrollLeft||0;},
+      update(cx,cy){x=cx;y=cy;live=true;if(!raf){last=0;raf=requestAnimationFrame(tick);}},
+      stop(){live=false;if(raf)cancelAnimationFrame(raf);raf=0;}
+    };
+  }
   function beginVoxInstrumentPointerEdit(e,sel,el,mode='move'){
     sel=resolveVoxInstrumentSelection(sel)||sel;
     if(!sel||e.button!==undefined&&e.button!==0)return;
@@ -4225,13 +4254,14 @@
     };
     if(!holdToMove)selectForEdit();
     const ppb=voxPpb(),downX=e.clientX,downY=e.clientY,orig=Number(sel.startBeat)||0,origDur=Math.max(.001,Number(sel.dur)||.25),origEnd=orig+origDur,minBeat=voxSnapEnabled()?voxBeatStep():.03,dragThreshold=touchPointer?6:4;
+    let lastMove=null;const edge=voxDragEdgeScroll(()=>{if(lastMove)move(lastMove);});let scroll0=edge.scrollLeft;
     let dragX=downX,dragY=downY,moved=false,targetInstrumentPart=sel.part,cleaned=false,mutationStarted=false,armed=!holdToMove,holdTimer=0,holdCanceled=false,moving=[],starts=new Map();
     const captureEl=e.currentTarget||el;
     const startMutation=()=>{if(mutationStarted)return;mutationStarted=true;disableVoxAutoScroll();voxCheckpoint();};
     const refreshMoving=()=>{moving=(mode==='move'?voxInstrumentSelectionList():[sel]).map(resolveVoxInstrumentSelection).filter(Boolean);if(!moving.length)moving=[resolveVoxInstrumentSelection(sel)||sel];starts=new Map(moving.map(x=>[String(x.key),Number(x.startBeat)||0]));};
     const blockTouchScroll=te=>{if(armed&&holdToMove&&te.cancelable)te.preventDefault();};
     const armTouchMove=()=>{
-      if(cleaned||holdCanceled||armed)return;armed=true;selectForEdit();refreshMoving();dragX=downX;dragY=downY;el.classList.add('is-dragging','is-longpress-grabbed');
+      if(cleaned||holdCanceled||armed)return;armed=true;selectForEdit();refreshMoving();dragX=downX;dragY=downY;scroll0=edge.scrollLeft;el.classList.add('is-dragging','is-longpress-grabbed');
       try{captureEl.setPointerCapture?.(pointerId)}catch{}
       document.addEventListener('touchmove',blockTouchScroll,{capture:true,passive:false});
       voxStatus('Event grabbed — drag to move.');
@@ -4248,7 +4278,8 @@
       const distance=Math.hypot(ev.clientX-dragX,ev.clientY-dragY);if(distance<=dragThreshold)return;
       if(desktopSelectionOnly)return;
       if(!moved){moved=true;startMutation();}
-      const dx=(ev.clientX-dragX)/ppb;
+      lastMove={pointerId,clientX:ev.clientX,clientY:ev.clientY,preventDefault(){},stopPropagation(){}};edge.update(ev.clientX,ev.clientY);
+      const dx=(ev.clientX-dragX+edge.scrollLeft-scroll0)/ppb;
       if(mode==='move'){
         const target=quantizeVoxBeat(orig+dx),delta=target-orig;
         for(const item of moving){
@@ -4286,7 +4317,7 @@
     };
 
     const cleanup=()=>{
-      if(cleaned)return;cleaned=true;if(holdTimer){clearTimeout(holdTimer);holdTimer=0;}
+      if(cleaned)return;cleaned=true;edge.stop();if(holdTimer){clearTimeout(holdTimer);holdTimer=0;}
       window.removeEventListener('pointermove',move,true);window.removeEventListener('pointerup',up,true);window.removeEventListener('pointercancel',cancel,true);document.removeEventListener('touchmove',blockTouchScroll,true);
       try{captureEl.releasePointerCapture?.(pointerId)}catch{}
       el.classList.remove('is-dragging','is-trimming','is-longpress-grabbed');document.querySelectorAll('.vox-instrument-track.is-target').forEach(r=>r.classList.remove('is-target'));
@@ -4410,6 +4441,8 @@
   }
   function renderVoxBox(){
     if(!voxBoxOpen)return;const vocals=allVocalParts(),tracks=$('voxTracks'),ruler=$('voxRuler'),inner=$('voxTimelineInner'),page=$('voxBoxPage');if(!tracks||!ruler||!inner)return;
+    // Rebuilding the tracks empties them for a moment, which would drop the view back to the top track.
+    const keepTop=$('voxTimelineScroller')?.scrollTop||0;
     const token=++voxRenderToken,ppb=voxPpb(),beats=voxTimelineBeats(),width=Math.max(720,Math.ceil(beats*ppb));inner.style.width=`${width}px`;ruler.style.width=`${width}px`;ruler.innerHTML='';tracks.innerHTML='';
     for(let b=0;b<=Math.ceil(beats);b++){const tick=document.createElement('span');tick.className='vox-ruler-beat'+(b%4===0?' major':'');tick.style.left=`${b*ppb}px`;ruler.appendChild(tick);if(b%4===0){const lab=document.createElement('span');lab.className='vox-ruler-label';lab.style.left=`${b*ppb}px`;lab.textContent=String(b+1);ruler.appendChild(lab);
       // The bar number sits just right of the beat number, smaller and lighter ("5 BAR 2"); when bars are
@@ -4450,6 +4483,7 @@
     applyVoxTrackOrder();syncVoxMoveArmed();updateVoxDawBar();page?.classList.toggle('range-select-mode',voxRangeMode);page?.classList.toggle('multi-select-mode',voxToolMode==='multi');page?.classList.add('playhead-mode');if($('voxCropBtn')){$('voxCropBtn').textContent='Select';$('voxCropBtn').classList.toggle('is-active',voxRangeMode);$('voxCropBtn').setAttribute('aria-pressed',String(voxRangeMode));$('voxCropBtn').title=voxRangeMode?'Range Select on — drag on desktop; on phone tap start, then tap end':'Range Select — choose a time section on any vocal, instrument, or drum track';$('voxCropBtn').disabled=false;}
     if($('voxToolModeBtn')){$('voxToolModeBtn').textContent='Multi Select';$('voxToolModeBtn').classList.toggle('is-active',voxToolMode==='multi');$('voxToolModeBtn').setAttribute('aria-pressed',String(voxToolMode==='multi'));$('voxToolModeBtn').title=voxToolMode==='multi'?'Multi Select on — Track Master behaves normally; tap events to add/remove them from the selection':'Multi Select off — normal single-event editing';}
     updateVoxSelectAllUi();
+    if(keepTop&&$('voxTimelineScroller'))$('voxTimelineScroller').scrollTop=keepTop;
     renderVoxSongLocators();updateVoxPlayhead(voxPlayheadBeat);renderVoxHarmonyGuide();renderVoxInspector();updateVoxTransportState();
   }
   // A vocal part with Repeat on loops its clips on its own length until the song
@@ -4475,25 +4509,26 @@
     const selectForEdit=()=>{if(!voxIsSelected(part.id,event.id)){voxSetSelection(part,event,{add,render:false});el.classList.add('is-selected');el.__voxPointerSelected=true;}renderVoxSelectionClasses();renderVoxInspector();};
     if(!holdToMove)selectForEdit();
     const ppb=voxPpb(),beatSec=60/songBpm(),downX=e.clientX,downY=e.clientY,origStart=Number(event.startBeat)||0,origTrimStart=Math.max(0,Number(event.trimStartSec)||0),take=voxEventTake(event),full=Math.max(0,Number(take?.duration)||0),origTrimEnd=Math.max(origTrimStart,Math.min(full,Number.isFinite(Number(event.trimEndSec))&&Number(event.trimEndSec)>0?Number(event.trimEndSec):full)),origEndBeat=origStart+(origTrimEnd-origTrimStart)/beatSec,dragThreshold=touchPointer?6:4;
+    let lastMove=null;const edge=voxDragEdgeScroll(()=>{if(lastMove)move(lastMove);});let scroll0=edge.scrollLeft;
     let dragX=downX,dragY=downY,targetPartId=part.id,moved=false,mutationStarted=false,armed=!holdToMove,holdTimer=0,holdCanceled=false,cleaned=false,selectedAtStart=[],starts=new Map();
     const canvas=el.querySelector('.vox-event-waveform');
     const startMutation=()=>{if(mutationStarted)return;mutationStarted=true;disableVoxAutoScroll();voxCheckpoint();};
     const refreshMoving=()=>{selectedAtStart=mode==='move'?voxSelectionPairs():[{part,event}];if(!selectedAtStart.length)selectedAtStart=[{part,event}];starts=new Map(selectedAtStart.map(x=>[`${x.part.id}:${x.event.id}`,Number(x.event.startBeat)||0]));};
     const blockTouchScroll=te=>{if(armed&&holdToMove&&te.cancelable)te.preventDefault();};
-    const armTouchMove=()=>{if(cleaned||holdCanceled||armed)return;armed=true;selectForEdit();refreshMoving();dragX=downX;dragY=downY;el.classList.add('is-dragging','is-longpress-grabbed');try{el.setPointerCapture(pointerId)}catch{}document.addEventListener('touchmove',blockTouchScroll,{capture:true,passive:false});voxStatus('Event grabbed — drag to move.');};
+    const armTouchMove=()=>{if(cleaned||holdCanceled||armed)return;armed=true;selectForEdit();refreshMoving();dragX=downX;dragY=downY;scroll0=edge.scrollLeft;el.classList.add('is-dragging','is-longpress-grabbed');try{el.setPointerCapture(pointerId)}catch{}document.addEventListener('touchmove',blockTouchScroll,{capture:true,passive:false});voxStatus('Event grabbed — drag to move.');};
     if(holdToMove)holdTimer=setTimeout(armTouchMove,420);else{refreshMoving();el.classList.add('is-dragging');if(mode!=='move')el.classList.add('is-trimming');try{el.setPointerCapture(pointerId)}catch{}}
     const liveCrop=()=>{updateVoxEventReadout(el,event);queueLiveVoxWaveform(canvas,event);};
     const move=ev=>{
       if(ev.pointerId!==pointerId)return;
       if(!armed){if(Math.hypot(ev.clientX-downX,ev.clientY-downY)>10){holdCanceled=true;if(holdTimer){clearTimeout(holdTimer);holdTimer=0;}}return;}
-      ev.preventDefault();ev.stopPropagation();const distance=Math.hypot(ev.clientX-dragX,ev.clientY-dragY);if(distance<=dragThreshold)return;if(desktopSelectionOnly)return;if(!moved){moved=true;startMutation();}const dx=(ev.clientX-dragX)/ppb;
+      ev.preventDefault();ev.stopPropagation();const distance=Math.hypot(ev.clientX-dragX,ev.clientY-dragY);if(distance<=dragThreshold)return;if(desktopSelectionOnly)return;if(!moved){moved=true;startMutation();}lastMove={pointerId,clientX:ev.clientX,clientY:ev.clientY,preventDefault(){},stopPropagation(){}};edge.update(ev.clientX,ev.clientY);const dx=(ev.clientX-dragX+edge.scrollLeft-scroll0)/ppb;
       if(mode==='move'){
         const primaryNew=quantizeVoxBeat(origStart+dx),delta=primaryNew-origStart;for(const item of selectedAtStart){const base=starts.get(`${item.part.id}:${item.event.id}`)||0;item.event.startBeat=Math.max(0,Math.round((base+delta)*1000)/1000);const node=document.querySelector(`.vox-event[data-vox-part-id="${CSS.escape(String(item.part.id))}"][data-vox-event-id="${CSS.escape(String(item.event.id))}"]`);if(node){node.style.left=`${item.event.startBeat*ppb}px`;updateVoxEventReadout(node,item.event);}}
         if(selectedAtStart.length===1){const lane=findVoxLaneAt(ev.clientX,ev.clientY);if(lane?.dataset.voxKind==='vocal'&&lane?.dataset.voxPartId)targetPartId=lane.dataset.voxPartId;document.querySelectorAll('.vox-track-row').forEach(r=>r.classList.toggle('is-target',String(r.dataset.voxPartId)===String(targetPartId)));}
       }else if(mode==='trim-left'){const target=quantizeVoxBeat(origStart+dx),delta=(target-origStart)*beatSec,newTrim=Math.max(0,Math.min(origTrimEnd-.03,origTrimStart+delta));event.trimStartSec=newTrim;event.startBeat=Math.max(0,origStart+(newTrim-origTrimStart)/beatSec);const dur=Math.max(.001,(origTrimEnd-newTrim)/beatSec);el.style.left=`${event.startBeat*ppb}px`;el.style.width=`${Math.max(24,dur*ppb)}px`;liveCrop();voxStatus(`Cropping start • ${event.startBeat.toFixed(2)}–${(event.startBeat+dur).toFixed(2)} beats`);
       }else{const targetEnd=quantizeVoxBeat(origEndBeat+dx),newEnd=Math.max(origTrimStart+.03,Math.min(full,origTrimStart+Math.max(.02,targetEnd-origStart)*beatSec));event.trimEndSec=newEnd;const dur=Math.max(.001,(newEnd-origTrimStart)/beatSec);el.style.width=`${Math.max(24,dur*ppb)}px`;liveCrop();voxStatus(`Cropping end • ${origStart.toFixed(2)}–${(origStart+dur).toFixed(2)} beats`);}
     };
-    const cleanup=()=>{if(cleaned)return;cleaned=true;if(holdTimer){clearTimeout(holdTimer);holdTimer=0;}window.removeEventListener('pointermove',move,true);window.removeEventListener('pointerup',up,true);window.removeEventListener('pointercancel',cancel,true);document.removeEventListener('touchmove',blockTouchScroll,true);try{el.releasePointerCapture(pointerId)}catch{}el.classList.remove('is-dragging','is-trimming','is-longpress-grabbed');document.querySelectorAll('.vox-track-row.is-target').forEach(r=>r.classList.remove('is-target'));};
+    const cleanup=()=>{if(cleaned)return;cleaned=true;edge.stop();if(holdTimer){clearTimeout(holdTimer);holdTimer=0;}window.removeEventListener('pointermove',move,true);window.removeEventListener('pointerup',up,true);window.removeEventListener('pointercancel',cancel,true);document.removeEventListener('touchmove',blockTouchScroll,true);try{el.releasePointerCapture(pointerId)}catch{}el.classList.remove('is-dragging','is-trimming','is-longpress-grabbed');document.querySelectorAll('.vox-track-row.is-target').forEach(r=>r.classList.remove('is-target'));};
     const up=ev=>{if(ev.pointerId!==pointerId)return;if(armed){ev.preventDefault();ev.stopPropagation();}const wasArmed=armed;cleanup();el.__voxDragged=moved;if(holdToMove&&wasArmed&&!moved){el.__voxPointerSelected=false;el.__voxSuppressClickUntil=performance.now()+520;}if(!moved)return;if(mode==='move'&&selectedAtStart.length===1&&String(targetPartId)!==String(part.id)){const dest=parts.find(p=>p.type==='vocal'&&String(p.id)===String(targetPartId));if(dest){part.voxEvents=(part.voxEvents||[]).filter(x=>x.id!==event.id);dest.voxEvents=dest.voxEvents||[];ensureTakeRecord(dest,event.takeId);event.sourcePartId=String(dest.id);dest.voxEvents.push(event);voxSelections=[{partId:dest.id,eventId:event.id}];voxSelected=voxSelections[0];voxTargetPartId=dest.id;}}persistVoxEdits();renderVoxBox();if(mode!=='move')voxStatus('Crop applied. The original dry take remains untouched.');else voxStatus(selectedAtStart.length>1?`${selectedAtStart.length} vocal events moved together.`:'Vocal event moved.');};
     const cancel=ev=>{if(ev.pointerId!==pointerId)return;cleanup();if(moved)renderVoxBox();};
     window.addEventListener('pointermove',move,{capture:true,passive:false});window.addEventListener('pointerup',up,{capture:true,passive:false});window.addEventListener('pointercancel',cancel,{capture:true,passive:true});

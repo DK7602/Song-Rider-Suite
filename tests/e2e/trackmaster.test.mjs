@@ -95,6 +95,23 @@ for (const dev of which) {
     const after = await h.chordCards();
     return { ok: JSON.stringify(after) !== JSON.stringify(before), note: `${JSON.stringify(before.map(c => c.start))} -> ${JSON.stringify(after.map(c => c.start))}` };
   });
+  await run('dragging a clip to the edge of the screen scrolls the timeline that way (right, then back left)', async (h, page) => {
+    const view = () => page.evaluate(() => { const sc = document.getElementById('voxTimelineScroller'), r = sc.getBoundingClientRect(); return { left: sc.scrollLeft, top: sc.scrollTop, right: r.right, labelRight: document.querySelector('.vox-track-label').getBoundingClientRect().right, start: window.CRPParts.capture().drumEvents[0].startBeat }; });
+    await page.evaluate(() => { document.getElementById('voxTimelineScroller').scrollLeft = 0; });
+    const loc = page.locator('.vox-drum-event').first(); await loc.scrollIntoViewIfNeeded(); let bx = await loc.boundingBox();
+    const v0 = await view(), y = bx.y + bx.height / 2;
+    // Grab the middle of the region and rest the finger at the right edge of the screen.
+    await h.drag(bx.x + bx.width / 2, y, v0.right - 3, y, h.touch ? 550 : 0, 1600);
+    const v1 = await view(), ppb = await page.evaluate(() => window.innerWidth <= 600 ? 44 : 56), visibleBeats = (v0.right - v0.labelRight) / ppb;
+    const right = v1.left > 150 && v1.start > visibleBeats + 2;
+    // Back to the left edge: the timeline scrolls back and the region moves earlier.
+    await page.waitForTimeout(300); bx = await loc.boundingBox();
+    const y2 = bx.y + bx.height / 2;
+    await h.drag(Math.min(bx.x + bx.width / 2, (bx.x + v1.right) / 2), y2, v1.labelRight + 3, y2, h.touch ? 550 : 0, 1600); // grab the part that is on screen
+    const v2 = await view();
+    const left = v2.left < v1.left - 100 && v2.start < v1.start - 4;
+    return { ok: right && left, note: `start ${v0.start} -> ${v1.start} -> ${v2.start}; scrollLeft ${v0.left} -> ${v1.left} -> ${v2.left}; scrollTop ${v0.top} -> ${v1.top} -> ${v2.top}; visible ${visibleBeats.toFixed(1)} beats` };
+  });
   await run('resize a chord clip by dragging its right edge', async (h, page) => {
     await h.tap(h.clip('chord', 3));
     const handle = h.clip('chord', 3).locator('.vox-inst-handle').last(); const hb = await handle.boundingBox(); const ppb = (await h.clip('chord', 0).boundingBox()).width / 4;
@@ -351,16 +368,18 @@ function helpers(page, touch) {
         run = st; const a = buf[i++], b2 = buf[i++]; if ((st & 0xf0) === 0x90 && b2 > 0) { notes.push({ t, note: a }); open.set(a, t); } else if (open.has(a)) { spans.push({ note: a, t: open.get(a), end: t }); open.delete(a); } }
       return { mime, name, tempo, notes, spans };
     }),
-    async drag(x0, y0, x1, y1, hold = 0) {
+    // hold: ms before moving (a touch long-press grabs the clip); dwell: ms resting at the end before letting go.
+    async drag(x0, y0, x1, y1, hold = 0, dwell = 0) {
       const cdp = await page.context().newCDPSession(page);
       if (touch) {
         const pt = (x, y) => [{ x, y, id: 1, radiusX: 4, radiusY: 4, force: 1 }];
         await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: pt(x0, y0) });
         if (hold) await page.waitForTimeout(hold);
         for (let i = 1; i <= 12; i++) { await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: pt(x0 + (x1 - x0) * i / 12, y0 + (y1 - y0) * i / 12) }); await page.waitForTimeout(25); }
+        if (dwell) await page.waitForTimeout(dwell);
         await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
       } else {
-        await page.mouse.move(x0, y0); await page.mouse.down(); for (let i = 1; i <= 12; i++) { await page.mouse.move(x0 + (x1 - x0) * i / 12, y0 + (y1 - y0) * i / 12); await page.waitForTimeout(20); } await page.mouse.up();
+        await page.mouse.move(x0, y0); await page.mouse.down(); for (let i = 1; i <= 12; i++) { await page.mouse.move(x0 + (x1 - x0) * i / 12, y0 + (y1 - y0) * i / 12); await page.waitForTimeout(20); } if (dwell) await page.waitForTimeout(dwell); await page.mouse.up();
       }
       await page.waitForTimeout(400);
     },
