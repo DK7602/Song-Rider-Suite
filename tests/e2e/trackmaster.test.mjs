@@ -188,6 +188,22 @@ for (const dev of which) {
     const cm9 = [0, 3, 7, 10, 2], onlyCm9 = at13.length > 0 && at13.every(n => cm9.includes(n % 12));
     return { ok: JSON.stringify(used) === '["Cm9"]' && Math.abs(widths - 1) < .05 && onlyCm9 && saved === 6, note: `chords used ${JSON.stringify(used)}; Bb13 clip / Cm9 clip width ${widths}; sounding at beat 13 ${JSON.stringify(at13)}; saved Bb13 length ${saved}` };
   });
+  await run('a chord hidden completely under another chord is silent', async (h, page) => {
+    // A Bb13 tucked under the Cm9 at beat 12 (same start) and another inside it at 13.5: only Cm9 should sound.
+    await page.evaluate(() => { const cap = window.CRPParts.capture(), p = cap.items.find(x => x.type === 'chord'); p.data.rows = [[
+      { type: 'chord', value: 'Fm9', durationBeats: 4, voxId: 'k0' },
+      { type: 'chord', value: 'Bb13', durationBeats: 4, voxDurationBeats: 4, voxStartBeat: 12, voxId: 'h1' },
+      { type: 'chord', value: 'Bb13', durationBeats: 1, voxDurationBeats: 1, voxStartBeat: 13.5, voxId: 'h2' },
+      { type: 'chord', value: 'Cm9', durationBeats: 4, voxDurationBeats: 4, voxStartBeat: 12, voxId: 'k3' },
+      { type: 'chord', value: 'Ebmaj9', durationBeats: 4, voxDurationBeats: 4, voxStartBeat: 16, voxId: 'k4' }]]; window.CRPParts.loadProject({ parts: cap }); });
+    await page.waitForTimeout(300); await page.evaluate(() => window.CRPParts.openTrackMaster()); await page.waitForSelector('.vox-chord-event'); await page.waitForTimeout(400);
+    await h.seek(13);
+    const used = await page.evaluate(() => [...document.querySelectorAll('#voxChordsUsed .vox-harmony-chip')].map(c => c.textContent));
+    await h.dawChoose('part:chord-1', 'All'); const midi = await h.dawFile();
+    const in12to16 = [...new Set(midi.spans.filter(s => s.t < 16 * 480 && s.end > 12 * 480).map(s => s.note % 12))].sort((a, b) => a - b);
+    const events = await page.evaluate(() => document.querySelectorAll('.vox-chord-event').length);
+    return { ok: JSON.stringify(used) === '["Cm9"]' && JSON.stringify(in12to16) === JSON.stringify([0, 2, 3, 7, 10]) && events === 5, note: `chords used ${JSON.stringify(used)}; pitch classes sounding in beats 12-16 ${JSON.stringify(in12to16)}; clips ${events}` };
+  });
   await run('long-press a track title: menu with Move Track + Drag to DAW; Move Track drags it to a new place', async (h, page) => {
     const order = () => page.evaluate(() => [...document.querySelectorAll('#voxTracks > .vox-track-row[data-vox-track-key]')].map(r => r.dataset.voxTrackKey).join(','));
     const before = await order();
