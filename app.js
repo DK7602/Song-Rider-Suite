@@ -3050,7 +3050,7 @@
   // The shared link map and handoff snapshot above are consumed directly by song-rider/app.js.
 
   function coreSnapshot(){
-    return JSON.parse(JSON.stringify({instrument:state.instrument,mode:state.mode,sound:state.sound,octave:state.octave,capo:state.capo,neck:state.neck,transpose:state.transpose,rows:state.rows,key:$('keyInput').value.trim(),keyAuto:$('keyInput').dataset.autoKey==='1'&&!!$('keyInput').value.trim()}));
+    return JSON.parse(JSON.stringify({instrument:state.instrument,mode:state.mode,sound:state.sound,octave:state.octave,capo:state.capo,neck:state.neck,transpose:state.transpose,sustain:!!state.sustain,rows:state.rows,key:$('keyInput').value.trim(),keyAuto:$('keyInput').dataset.autoKey==='1'&&!!$('keyInput').value.trim()}));
   }
   function coreApply(snapshot){
     if(!snapshot)return;
@@ -3059,6 +3059,8 @@
     state.sound=(SOUNDS[state.instrument]||SOUNDS.piano).some(x=>x[0]===snapshot.sound)?snapshot.sound:SOUNDS[state.instrument][0][0];
     state.octave=Number(snapshot.octave)||0;state.capo=Number(snapshot.capo)||0;
     state.neck=['open','triad','barre','power','shell','inversion','color'].includes(snapshot.neck)?snapshot.neck:'open';
+    // v3.4.77 — Sustain belongs to the chord track shown (each track, copies included, keeps its own).
+    if(typeof snapshot.sustain==='boolean'){state.sustain=snapshot.sustain;updateSustainButton();}
     state.transpose=!!snapshot.transpose;state.rows=JSON.parse(JSON.stringify(snapshot.rows||[[]]));if(!state.rows.length)state.rows=[[]];state.selectedRow=0;
     $('capoSelect').value=String(state.capo);$('neckSelect').value=state.neck;applySavedKey(snapshot);
     state.player=null;state.playerName='';renderAll();syncBuildInput();autoPopulateKeyFromEntry();

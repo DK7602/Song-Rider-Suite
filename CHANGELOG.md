@@ -53,6 +53,11 @@
 - The sounds are served by the app itself and kept on the device after first use, so they load faster
   and work offline. The old General MIDI sounds remain as an automatic backup.
 
+### Sustain per chord track (v3.4.77)
+- **Each chord track has its own Sustain**, so an original can ring while its duplicate plays short
+  (or the other way round). Switching tracks in Baby DAW shows that track's setting. Tracks saved
+  before keep the setting they were playing with.
+
 ### One-time cleanup of hidden chords (v3.4.76)
 - **The first time a song opens, each chord track is cleaned up once**, keeping exactly what you
   hear: a chord hidden completely under another is removed, a chord partly covered is trimmed to

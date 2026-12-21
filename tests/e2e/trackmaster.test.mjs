@@ -95,6 +95,21 @@ for (const dev of which) {
     const after = await h.chordCards();
     return { ok: JSON.stringify(after) !== JSON.stringify(before), note: `${JSON.stringify(before.map(c => c.start))} -> ${JSON.stringify(after.map(c => c.start))}` };
   });
+  await run('Sustain is per chord track: a duplicated track keeps its own setting', async (h, page) => {
+    await h.tap('#voxBoxCloseBtn'); await page.waitForTimeout(300);
+    const r = await page.evaluate(async () => {
+      const wait = ms => new Promise(res => setTimeout(res, ms)), btn = () => document.getElementById('sustainBtn');
+      const p = window.CRPParts.capture(), orig = p.items.find(x => x.type === 'chord'), copy = JSON.parse(JSON.stringify(orig));
+      copy.id = 'chord-copy'; copy.name = 'Chords 1 Copy'; p.items.splice(1, 0, copy); window.CRPParts.loadProject({ parts: p }); await wait(200);
+      const open = id => document.querySelector(`.part-pill[data-part-id="${id}"] .part-open`).click();
+      const sus = () => Object.fromEntries(window.CRPParts.capture().items.filter(x => x.type === 'chord').map(x => [x.id, x.data.sustain]));
+      open('chord-1'); await wait(150); if (btn().getAttribute('aria-pressed') !== 'true') btn().click(); await wait(100);
+      open('chord-copy'); await wait(150); const copyShowedBefore = btn().getAttribute('aria-pressed'); if (btn().getAttribute('aria-pressed') !== 'false') btn().click(); await wait(100);
+      const s1 = sus(); open('chord-1'); await wait(150); const origShows = btn().getAttribute('aria-pressed'); open('chord-copy'); await wait(150); const copyShows = btn().getAttribute('aria-pressed');
+      return { copyShowedBefore, s1, origShows, copyShows, s2: sus() };
+    });
+    return { ok: r.s1['chord-1'] === true && r.s1['chord-copy'] === false && r.origShows === 'true' && r.copyShows === 'false' && r.s2['chord-1'] === true && r.s2['chord-copy'] === false, note: JSON.stringify(r) };
+  });
   await run('one-time cleanup: chords hidden under others are removed, partly covered ones trimmed, lines put back in time order', async (h, page) => {
     const r = await page.evaluate(() => {
       const s = window.CRPCore.snapshot(); const C = (v, st, d, id) => ({ type: 'chord', value: v, durationBeats: d, voxDurationBeats: d, voxStartBeat: st, voxId: id });

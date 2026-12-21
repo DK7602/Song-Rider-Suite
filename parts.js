@@ -64,7 +64,8 @@
     }));
   }
   function hasTrackMasterStart(card){const s=card?.voxStartBeat;return s!=null&&Number.isFinite(Number(s))&&Number(s)>=0;}
-  function migrateChordData(data){uniquifyCardIds(data,{dropPhantoms:true});normalizeChordDurations(data);normalizeCardFx(data);return data;}
+  // A chord track saved before v3.4.77 used the one Sustain switch; it keeps the setting in use now.
+  function migrateChordData(data){if(data&&typeof data.sustain!=='boolean')data.sustain=!!core.sustain;uniquifyCardIds(data,{dropPhantoms:true});normalizeChordDurations(data);normalizeCardFx(data);return data;}
   // ---- Music effects data (music-fx.js) ----
   // Track FX live on each chord/lead part (p.trackFx), the drums' in the payload (drumsFx), the song's in
   // the payload (songFx); a clip's own FX (chord card / lead event / drum region .fx) replace its track's
@@ -2394,7 +2395,7 @@
     const guitar=p.data?.instrument==='guitar';
     chordSoundingItems(p).forEach((item,i)=>{
       if(!item.sound)return;const b=item.sound.start;if(b<win.fromBeat||b>=win.toBeat)return;
-      const at=win.startTime+(b-win.fromBeat)*win.beatSec,base=item.sound.dur*win.beatSec,duration=core.sustain?sustainedPartSeconds(sound,base):Math.max(.18,base*.98);
+      const at=win.startTime+(b-win.fromBeat)*win.beatSec,base=item.sound.dur*win.beatSec,duration=(typeof p.data?.sustain==='boolean'?p.data.sustain:core.sustain)?sustainedPartSeconds(sound,base):Math.max(.18,base*.98);
       const pl=(item.card?.fx&&clipPlayer?.(item.card.fx))||player;
       (core.notesFor(item.card,p.data)||[]).forEach((n,j)=>play(pl,n,at+(guitar?j*.035:0),{duration,gain:.94}));
       onCard?.(at,i);
