@@ -54,6 +54,8 @@
   and work offline. The old General MIDI sounds remain as an automatic backup.
 
 ### Track Master: Move Track, Drag to DAW and steadier scrolling
+- **New subtitle:** Track Master reads *Arrange · Mix · Record · Master* (it was *Vocal Event Editor*, from when it only
+  edited vocals).
 - **Tracks stay below the ruler.** Scrolling down no longer slides track titles over the Multi Select corner or
   the timeline ruler, and the timeline only scrolls up and down when there are more tracks than fit (the START
   and loop guide lines used to make it scroll even with two tracks).
