@@ -95,6 +95,19 @@ for (const dev of which) {
     const after = await h.chordCards();
     return { ok: JSON.stringify(after) !== JSON.stringify(before), note: `${JSON.stringify(before.map(c => c.start))} -> ${JSON.stringify(after.map(c => c.start))}` };
   });
+  await run('deleting chords in Chord Rider closes the gap in Track Master; a gap placed in Track Master stays', async (h, page) => {
+    await h.tap('#voxBoxCloseBtn'); await page.waitForTimeout(300);
+    const r = await page.evaluate(() => {
+      const s = window.CRPCore.snapshot(); let n = 0; const C = (v, st) => ({ type: 'chord', value: v, durationBeats: 4, voxDurationBeats: 4, voxStartBeat: st, voxId: `g${n++}` });
+      // Every chord has a fixed Track Master start (as after a Track Master edit); Gm7 sits after a 2-bar gap.
+      s.rows = [[C('Fm9', 0), C('Bb13', 4), C('Ebmaj9', 8), C('Cm9', 12), C('Fm9', 16), C('Bb13', 20)], [C('Ebmaj9', 24), C('Cm9', 28)], [C('Gm7', 40)]];
+      const p = window.CRPParts.capture(); p.items.find(x => x.type === 'chord').data = s; window.CRPParts.loadProject({ parts: p });
+      const t = window.CRPCore.snapshot(); t.rows[0].splice(4, 2); window.CRPCore.apply(t); window.CRPParts.syncCoreLive();
+      const d = window.CRPParts.capture().items.find(x => x.type === 'chord').data; let at = 0;
+      return d.rows.map(r => r.map(c => { const st = c.voxStartBeat != null && isFinite(+c.voxStartBeat) ? +c.voxStartBeat : at; at = Math.max(at, st + 4); return `${c.value}@${st}`; }).join(' '));
+    });
+    return { ok: JSON.stringify(r) === JSON.stringify(['Fm9@0 Bb13@4 Ebmaj9@8 Cm9@12', 'Ebmaj9@16 Cm9@20', 'Gm7@40']), note: JSON.stringify(r) };
+  });
   await run('Sustain is per chord track: a duplicated track keeps its own setting', async (h, page) => {
     await h.tap('#voxBoxCloseBtn'); await page.waitForTimeout(300);
     const r = await page.evaluate(async () => {

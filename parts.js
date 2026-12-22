@@ -370,7 +370,11 @@
   // where it did not before.
   function carryTrackMasterPlacement(oldData,next){
     const prior=new Map();
-    chordItemsFor(oldData).forEach((it,index)=>{if(it.card?.voxId)prior.set(String(it.card.voxId),{start:it.startBeat,end:it.startBeat+it.dur,placed:hasTrackMasterStart(it.card),index});});
+    // v3.4.78 — a chord that starts right where the chords before it end is 'attached': it only follows
+    // them. It is let go of its fixed start, so a chord deleted, shortened or added in CRP pulls or pushes
+    // the chords after it like CRP always did. Only real Track Master gaps and overlaps keep fixed starts.
+    let cursor=0;
+    chordItemsFor(oldData).forEach((it,index)=>{const placed=hasTrackMasterStart(it.card),attached=placed&&Math.abs(it.startBeat-cursor)<1e-6;cursor=Math.max(cursor,it.startBeat+it.dur);if(it.card?.voxId)prior.set(String(it.card.voxId),{start:it.startBeat,end:it.startBeat+it.dur,placed:placed&&!attached,attached,index});});
     const cards=(next.rows||[]).flat().filter(c=>c&&typeof c==='object'),old=c=>c.voxId?prior.get(String(c.voxId)):null;
     const restored=new Set();
     // v3.4.75 — cards CRP left placed are candidates too: a chord added or lengthened in CRP pushes the
@@ -378,6 +382,7 @@
     // A start the part had already let go of (it follows the chord before it now) is a stale copy in
     // CRP's editor state; CRP itself never places cards, so it is dropped rather than brought back.
     for(const card of cards){const o=old(card);if(o?.placed){if(!hasTrackMasterStart(card))card.voxStartBeat=o.start;restored.add(card);}else if(o&&hasTrackMasterStart(card))delete card.voxStartBeat;}
+    // (o.attached falls in the else branch above: its start is dropped and it follows the chord before it.)
     if(!restored.size)return;
     const kept=cardsKeepingOrder(cards.filter(c=>old(c)),c=>old(c).index);
     for(const card of restored)if(!kept.has(card)){delete card.voxStartBeat;restored.delete(card);}

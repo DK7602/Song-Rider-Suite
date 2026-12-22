@@ -53,6 +53,13 @@
 - The sounds are served by the app itself and kept on the device after first use, so they load faster
   and work offline. The old General MIDI sounds remain as an automatic backup.
 
+### Chord Rider edits close up again (v3.4.78)
+- **Deleting or shortening a chord in Chord Rider pulls the chords after it up again**, as it always
+  did. Since v3.4.75 a song edited in Track Master kept every chord at a fixed beat, so a Chord Rider
+  delete left a blank spot in Track Master. Now only chords you placed after a gap (or on top of
+  another) in Track Master keep their fixed beat; everything else follows the chord before it.
+- Moving a chord card to another Chord Rider line never changes when it plays.
+
 ### Sustain per chord track (v3.4.77)
 - **Each chord track has its own Sustain**, so an original can ring while its duplicate plays short
   (or the other way round). Switching tracks in Baby DAW shows that track's setting. Tracks saved
