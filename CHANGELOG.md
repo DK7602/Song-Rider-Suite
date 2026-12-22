@@ -53,6 +53,12 @@
 - The sounds are served by the app itself and kept on the device after first use, so they load faster
   and work offline. The old General MIDI sounds remain as an automatic backup.
 
+### Playhead follows what you hear (v3.4.79)
+- **The Track Master playhead and the Chord Rider card highlight now follow the sound you hear**, not
+  the moment the app schedules it. Phones play sound a little after it is scheduled (more over
+  Bluetooth), so the playhead ran ahead of the music. The delay the device reports is taken off, and
+  Pause/Stop leave the playhead where you heard it.
+
 ### Chord Rider edits close up again (v3.4.78)
 - **Deleting or shortening a chord in Chord Rider pulls the chords after it up again**, as it always
   did. Since v3.4.75 a song edited in Track Master kept every chord at a fixed beat, so a Chord Rider

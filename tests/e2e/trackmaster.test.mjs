@@ -108,6 +108,14 @@ for (const dev of which) {
     });
     return { ok: JSON.stringify(r) === JSON.stringify(['Fm9@0 Bb13@4 Ebmaj9@8 Cm9@12', 'Ebmaj9@16 Cm9@20', 'Gm7@40']), note: JSON.stringify(r) };
   });
+  await run('the playhead follows what is heard: a 0.25 s speaker delay holds it back by that much', async (h, page) => {
+    await page.evaluate(() => Object.defineProperty(AudioContext.prototype, 'outputLatency', { configurable: true, get: () => 0.25 }));
+    await page.evaluate(() => window.CRPParts.startPlayback({ fromBeat: 0 })); await page.waitForTimeout(2200);
+    const r = await page.evaluate(() => { const x = window.CRPParts.playheadBeats(), bpm = +document.getElementById('bpmInput').value; return { ...x, bpm, want: x.delay * bpm / 60 }; });
+    await page.evaluate(() => window.CRPParts.togglePlayback()); await page.waitForTimeout(200);
+    const lag = r.scheduled - r.heard, shownLag = r.scheduled - r.shown;
+    return { ok: r.delay >= 0.25 && Math.abs(lag - r.want) < 0.08 && shownLag > r.want * 0.6 && shownLag < r.want + 0.4, note: JSON.stringify({ delay: +r.delay.toFixed(3), lag: +lag.toFixed(3), shownLag: +shownLag.toFixed(3), want: +r.want.toFixed(3) }) };
+  });
   await run('Sustain is per chord track: a duplicated track keeps its own setting', async (h, page) => {
     await h.tap('#voxBoxCloseBtn'); await page.waitForTimeout(300);
     const r = await page.evaluate(async () => {

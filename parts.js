@@ -1279,6 +1279,16 @@
   // Latencies some devices report oddly (an input latency in milliseconds, a huge or negative value in a
   // phone's call mode) are kept to what a real device can have, so the take still starts on its beat.
   function saneLatency(v,max){let x=Number(v)||0;if(x>2)x/=1000;return Math.max(0,Math.min(max,x));}
+  // v3.4.79 — what is *heard* trails what the audio clock has scheduled by the device's output delay
+  // (bigger on phones, Bluetooth most of all). The playhead and the card highlights follow the heard
+  // sound, not the scheduler, so they line up with what you hear. Read every half second and smoothed.
+  let heardDelay={at:-1,v:0};
+  function heardDelaySec(){
+    if(!audioCtx)return 0;const now=performance.now();if(heardDelay.at>0&&now-heardDelay.at<500)return heardDelay.v;
+    let d=saneLatency(Number(audioCtx.outputLatency)||0,.6)+saneLatency(Number(audioCtx.baseLatency)||0,.2);
+    try{const ts=audioCtx.getOutputTimestamp?.();if(ts&&ts.contextTime>0&&ts.performanceTime>0){const lag=audioCtx.currentTime-(ts.contextTime+(now-ts.performanceTime)/1000);if(lag>0&&lag<.6)d=Math.max(d,lag);}}catch{}
+    d=Math.min(.6,Math.max(0,d));heardDelay={at:now,v:heardDelay.at>0?heardDelay.v*.7+d*.3:d};return heardDelay.v;
+  }
   function recordLatencySec(){
     const output=saneLatency(Number(audioCtx?.outputLatency)||0,.6)+saneLatency(Number(audioCtx?.baseLatency)||0,.2);
     const input=saneLatency(micStream?.getAudioTracks?.()[0]?.getSettings?.().latency,.5);
@@ -1874,10 +1884,12 @@
     const start=effectiveSongStartBeat(),custom=Number(songEndBeat);if(Number.isFinite(custom)&&custom>start+.03)return custom;const n=Math.max(0,Number(natural)||0);return Math.max(start+.05,n||start+.05);
   }
   function songRangeForTimeline(){const start=effectiveSongStartBeat(),natural=naturalSongDurationBeats(),end=Number.isFinite(Number(songEndBeat))&&Number(songEndBeat)>start+.03?Number(songEndBeat):(natural>start?natural:Math.max(16,start+16));return {start,end:Math.max(start+.05,end)};}
-  function currentCycleBeat(){
+  // The beat being heard right now (the playhead): the scheduled beat less the output delay.
+  function heardCycleBeat(){return currentCycleBeat(heardDelaySec());}
+  function currentCycleBeat(lagSec=0){
     if(!(playing||starting)||!audioCtx||!playbackClockStartAudioTime||!playbackTotalBeats)return null;
     const bpm=clampBpm(+playbackClockBpm||core.bpm),beatSec=60/bpm,start=Math.max(0,Number(playbackLoopStartBeat)||0),end=Math.max(start+.05,Number(playbackTotalBeats)||start+.05),period=end-start;
-    let beat=(playbackClockStartBeat||start)+Math.max(0,audioCtx.currentTime-playbackClockStartAudioTime)/beatSec;
+    let beat=(playbackClockStartBeat||start)+Math.max(0,audioCtx.currentTime-lagSec-playbackClockStartAudioTime)/beatSec;
     const loopSong=!playbackScope&&(!!core.loop||loopActive());
     if(period>0&&loopSong)beat=start+((((beat-start)%period)+period)%period);
     else beat=Math.max(start,Math.min(end-.001,beat));
@@ -1914,7 +1926,7 @@
       if(!mediaActionsInstalled){
         const set=(name,fn)=>{try{navigator.mediaSession.setActionHandler(name,fn);}catch{}};
         set('play',()=>{audioCtx?.resume?.().catch(()=>{});mediaKeepAlive?.play?.().catch(()=>{});if(!(playing||starting))startPlayback({fromBeat:Math.max(0,mediaPausedBeat||0)});});
-        set('pause',()=>{const b=currentCycleBeat();if(Number.isFinite(b))mediaPausedBeat=b;stopPlayback({mediaPause:true});});
+        set('pause',()=>{const b=heardCycleBeat();if(Number.isFinite(b))mediaPausedBeat=b;stopPlayback({mediaPause:true});});
         set('stop',()=>{mediaPausedBeat=0;stopPlayback();});
         set('seekbackward',d=>seekPlaybackSeconds(-Math.max(1,Number(d?.seekOffset)||5)));
         set('seekforward',d=>seekPlaybackSeconds(Math.max(1,Number(d?.seekOffset)||5)));
@@ -2427,8 +2439,8 @@
       const sound=playerSound.get(player)||requestedPartSound(p);
       busFor(p,sound);
       const clipPlayer=fx=>clipPlayerFor(p,fx,sound);
-      if(p.type==='chord')scheduleChordNotes(p,player,sound,win,playTracked,(at,i)=>scheduleHighlight((at-audioCtx.currentTime)*1000,p,i),clipPlayer);
-      else scheduleLeadNotes(p,player,sound,win,leadPartRepeats(p),playTracked,(at,step)=>scheduleLeadHighlight((at-audioCtx.currentTime)*1000,p,step),clipPlayer);
+      if(p.type==='chord')scheduleChordNotes(p,player,sound,win,playTracked,(at,i)=>scheduleHighlight((at-audioCtx.currentTime+heardDelaySec())*1000,p,i),clipPlayer);
+      else scheduleLeadNotes(p,player,sound,win,leadPartRepeats(p),playTracked,(at,step)=>scheduleLeadHighlight((at-audioCtx.currentTime+heardDelaySec())*1000,p,step),clipPlayer);
     }
   }
 
@@ -4723,8 +4735,8 @@
     setVoxAutoScroll(voxAutoScroll,{persist:false});
   }
   function voxTransportPlay(){if(recording&&recordingPaused){toggleRecordingPause();return;}if(playing||starting)return;startPlayback({fromBeat:voxPlayheadBeat});updateVoxTransportState();}
-  async function voxTransportStop(){const b=currentCycleBeat()??voxPlayheadBeat;if(recording)await endRecording();else stopPlayback();updateVoxPlayhead(Math.max(0,Number(b)||0),false);mediaPausedBeat=voxPlayheadBeat;updateVoxTransportState();}
-  function voxTransportPause(){if(recording){toggleRecordingPause();return;}if(playing||starting){const b=currentCycleBeat()??voxPlayheadBeat;mediaPausedBeat=b;stopPlayback({mediaPause:true});updateVoxPlayhead(b,false);}updateVoxTransportState();}
+  async function voxTransportStop(){const b=heardCycleBeat()??voxPlayheadBeat;if(recording)await endRecording();else stopPlayback();updateVoxPlayhead(Math.max(0,Number(b)||0),false);mediaPausedBeat=voxPlayheadBeat;updateVoxTransportState();}
+  function voxTransportPause(){if(recording){toggleRecordingPause();return;}if(playing||starting){const b=heardCycleBeat()??voxPlayheadBeat;mediaPausedBeat=b;stopPlayback({mediaPause:true});updateVoxPlayhead(b,false);}updateVoxTransportState();}
   async function voxTransportRecord(){if(recording){voxStatus('Recording is already running. Use Stop to finish the take.');return;}const p=voxTargetPart();if(!p){voxStatus('Select or add a vocal track first.');return;}activePartId=p.id;await beginRecording({partId:p.id,fromBeat:voxPlayheadBeat,voxBox:true});updateVoxTransportState();}
   function saveVoxTransportPosition(){const el=$('voxFloatingTransport');if(!el)return;const r=el.getBoundingClientRect();try{localStorage.setItem(VOX_TRANSPORT_POS_KEY,JSON.stringify({x:r.left/window.innerWidth,y:r.top/window.innerHeight}))}catch{}}
   function clampVoxTransportToViewport({persist=false}={}){const el=$('voxFloatingTransport');if(!el||!voxBoxOpen)return;const r=el.getBoundingClientRect(),maxX=Math.max(4,window.innerWidth-r.width-4),maxY=Math.max(4,window.innerHeight-r.height-4),x=Math.max(4,Math.min(maxX,r.left)),y=Math.max(4,Math.min(maxY,r.top));if(Math.abs(x-r.left)>.5||Math.abs(y-r.top)>.5||el.style.transform){el.style.left=`${x}px`;el.style.top=`${y}px`;el.style.bottom='auto';el.style.transform='none';}if(persist)saveVoxTransportPosition();}
@@ -5065,7 +5077,7 @@
       if(!(playing||starting)){liveEditRefresh();return;}
       if(!queueTempoRestartIfNeeded())liveEditRefresh();
     });
-    let voxFollowRaf=0;const voxFollowTick=()=>{if(voxBoxOpen){let beat=null;if(playing||starting)beat=currentCycleBeat();else if(recording)beat=recordInsertBeat+recordedSeconds()*songBpm()/60;if(Number.isFinite(beat))updateVoxPlayhead(beat,voxAutoScroll);}voxFollowRaf=requestAnimationFrame(voxFollowTick);};if(voxFollowRaf)cancelAnimationFrame(voxFollowRaf);voxFollowRaf=requestAnimationFrame(voxFollowTick);
+    let voxFollowRaf=0;const voxFollowTick=()=>{if(voxBoxOpen){let beat=null;if(playing||starting)beat=heardCycleBeat();else if(recording)beat=recordInsertBeat+recordedSeconds()*songBpm()/60;if(Number.isFinite(beat))updateVoxPlayhead(beat,voxAutoScroll);}voxFollowRaf=requestAnimationFrame(voxFollowTick);};if(voxFollowRaf)cancelAnimationFrame(voxFollowRaf);voxFollowRaf=requestAnimationFrame(voxFollowTick);
     if(songEndUiTimer)clearInterval(songEndUiTimer);songEndUiTimer=setInterval(()=>{renderSongEndEditor();if(voxBoxOpen){updatePartPlaybackButtons();updateVoxTransportState();}},300);
     $('addPartBtn')?.addEventListener('click',openModal);$('closePartModal')?.addEventListener('click',closeModal);document.querySelector('[data-close-part-modal]')?.addEventListener('click',closeModal);document.querySelectorAll('.part-choice').forEach(b=>b.addEventListener('click',()=>addPart(b.dataset.partType)));
     document.querySelectorAll('#leadInstrumentTabs .seg').forEach(b=>b.onclick=()=>{const p=active();if(p?.type!=='lead')return;const nextInstrument=b.dataset.leadInstrument;if(!nextInstrument)return;/* Browsing an instrument family must be non-destructive. Keep the currently selected instrument/sound audible until the user explicitly chooses a sound from the popup. */if(typeof window.CRPShowSoundPicker!=='function')return;window.CRPShowSoundPicker(b,nextInstrument,p.sound,(value)=>{p.instrument=nextInstrument;p.sound=value;renderLeadSoundControls(p);warmLivePlayer(p);core.scheduleAutoSave();});});
@@ -5134,7 +5146,7 @@
     if($('vocalFxDuck'))$('vocalFxDuck').onchange=e=>{const p=active();if(p?.type!=='vocal')return;voxCheckpoint();p.fx={...normalizeVocalFx(p.fx),duck:!!e.target.checked};applyVocalFxLive(p);markPartsDirty();core.scheduleAutoSave();};if($('vocalFxAutotune'))$('vocalFxAutotune').oninput=e=>{const p=active();if(p?.type!=='vocal')return;p.fx={...(p.fx||{}),autotune:Math.max(0,Math.min(100,Number(e.target.value)||0))};paintAutotuneSlider();if($('vocalFxAutotuneValue'))$('vocalFxAutotuneValue').textContent=`${Math.round(p.fx.autotune)}%`;if($('vocalAutotuneKey'))$('vocalAutotuneKey').textContent=vocalAutotuneScale().label;applyVocalFxLive(p);core.scheduleAutoSave();};
   }
 
-  window.CRPParts={handlesPlayback:true,togglePlayback,startPlayback,openTrackMaster,openVoxBox:()=>openVoxBox({fromVocal:true}),liveEditRefresh,seekPlaybackToBeat,seekPlaybackToSeconds,isPlaying:()=>playing||starting,getPlaybackTiming(){
+  window.CRPParts={handlesPlayback:true,togglePlayback,startPlayback,openTrackMaster,openVoxBox:()=>openVoxBox({fromVocal:true}),liveEditRefresh,seekPlaybackToBeat,seekPlaybackToSeconds,isPlaying:()=>playing||starting,playheadBeats:()=>({scheduled:currentCycleBeat(),heard:heardCycleBeat(),shown:voxPlayheadBeat,delay:heardDelaySec()}),getPlaybackTiming(){
     const bpm=clampBpm(+playbackClockBpm||core.bpm);
     const beatMs=60000/bpm;
     const transportActive=!!(playing||starting);
