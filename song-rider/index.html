@@ -2125,6 +2125,9 @@ html.crp-integrated #panelBody{max-height:none!important;overflow:visible!import
 /* Rhyme dock + R button: fixed in <body>; app.js sets top/bottom so they sit above the keyboard. */
 #rBtn{position:fixed;right:12px;left:auto;bottom:12px;margin:0;transform:none;z-index:2147483646;}
 #rBtn.srpDockOpen{opacity:0;pointer-events:none;}
+/* While the rhyme dock is open the song ends that much lower, so its last lines can scroll up above the dock. */
+html.srpRhymeOpen #sheetInner{padding-bottom:var(--srp-dock-space,0px)!important;}
+html.srpRhymeOpen,html.srpRhymeOpen #sheetBody{scroll-padding-bottom:var(--srp-dock-space,0px);}
 #rhymeDock{position:fixed;left:12px;right:12px;bottom:8px;width:auto;max-width:none;margin:0;transform:none;z-index:2147483645;}
 /* Floating AutoScroll controls: shown while AutoScroll is on so Pause/Resume and Stop stay in reach after the
    header scrolls away. Bottom-left, clear of the R button; app.js lifts it above the rhyme dock. */
@@ -3829,7 +3832,7 @@ html .fullSectionActions button.fullLyricsMic:focus-visible{outline:2px solid #e
 <!-- pdf.mjs and lame.min.js are loaded by app.js on first use (PDF import / MP3 encoding). -->
 <!-- cache-buster -->
 <script src="../widget-link.js?v=1.4.0"></script>
-<script src="./app.js?v=3.4.27"></script>
+<script src="./app.js?v=3.4.28"></script>
 <script src="../skins.js?v=3.5.2"></script>
 
 

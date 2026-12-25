@@ -817,6 +817,24 @@ await test('Full Song View numbers each lyric line in the left margin (blank lin
   await ctx.close();
 });
 
+await test('with the rhyme box open, the last lines can still be scrolled up above it', async () => {
+  const { ctx, page } = await device(browser, null, { phone: true });
+  await open(page);
+  await typeFull(page, Array.from({ length: 10 }, (_, i) => `line ${i + 1} with some words plans`).join('\n\n')); await blur(page); await sleep(400);
+  await page.click('#rBtn'); await sleep(500);
+  await page.evaluate(() => scrollTo(0, document.documentElement.scrollHeight)); await sleep(400);
+  const r = await page.evaluate(() => {
+    const ta = [...document.querySelectorAll('textarea.fullSectionText')].pop(), d = document.getElementById('rhymeDock');
+    return { shown: d.style.display === 'block', taBottom: ta.getBoundingClientRect().bottom, dockTop: d.getBoundingClientRect().top };
+  });
+  assert.ok(r.shown && r.taBottom <= r.dockTop, JSON.stringify(r));
+  // Hidden again: the extra room goes away.
+  await page.click('#hideRhymeBtn'); await sleep(300);
+  assert.equal(await page.evaluate(() => document.documentElement.classList.contains('srpRhymeOpen')), false);
+  noErrors(page);
+  await ctx.close();
+});
+
 await test('AutoScroll shows floating Pause/Resume and Stop that stay on screen and match the header', async () => {
   const { ctx, page } = await device(browser, null, { phone: true });
   await open(page);

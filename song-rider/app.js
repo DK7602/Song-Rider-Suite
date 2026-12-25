@@ -154,7 +154,10 @@ function ensureFullCaretVisible(ta){
   const taRect = ta.getBoundingClientRect();
   const caretTop = taRect.top + markerTop;
   const caretBottom = caretTop + lineH;
-  const bottomLimit = _typingViewportBottom(18);
+  let bottomLimit = _typingViewportBottom(18);
+  // The open rhyme dock covers the bottom too: keep the line being typed above it.
+  const dock = document.getElementById('rhymeDock');
+  if(dock && dock.style.display === 'block'){ const dt = dock.getBoundingClientRect().top; if(dt > 160) bottomLimit = Math.min(bottomLimit, dt - 10); }
   const topLimit = 92;
   let delta = 0;
   if(caretBottom > bottomLimit) delta = Math.ceil(caretBottom - bottomLimit);
@@ -17562,6 +17565,15 @@ function applyKeyboardDockLayout(){
     pin(dock, 8, Math.max(48, Math.ceil(dock.getBoundingClientRect().height || 0)));
     if(keyboardOpen) dock.style.maxHeight = Math.max(180, Math.round((notesOpen ? vvBottom - keyboardInset : vvBottom) * 0.42)) + 'px';
     else dock.style.removeProperty('max-height');
+  }
+  // The open rhyme dock covers the bottom of the screen: the song gets that much extra room at its end
+  // (and scrolling keeps lines clear of it), so the last lines can always be scrolled up above it.
+  const root = document.documentElement;
+  if(dockShown){
+    const space = Math.max(0, Math.ceil(window.innerHeight - dock.getBoundingClientRect().top)) + GAP;
+    root.classList.add('srpRhymeOpen'); root.style.setProperty('--srp-dock-space', space + 'px');
+  }else{
+    root.classList.remove('srpRhymeOpen'); root.style.removeProperty('--srp-dock-space');
   }
   if(rBtn){
     pin(rBtn, 12, Math.max(52, Math.ceil(rBtn.getBoundingClientRect().height || 52)));

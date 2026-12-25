@@ -53,6 +53,10 @@
 - The sounds are served by the app itself and kept on the device after first use, so they load faster
   and work offline. The old General MIDI sounds remain as an automatic backup.
 
+### Rhyme box no longer hides the last lines (v3.4.80)
+- In Song Rider Pro, while the rhyme box is open the song gets extra room at the bottom, so the last
+  lines can be scrolled up above the box. The line you are typing stays above it too.
+
 ### Playhead follows what you hear (v3.4.79)
 - **The Track Master playhead and the Chord Rider card highlight now follow the sound you hear**, not
   the moment the app schedules it. Phones play sound a little after it is scheduled (more over
